@@ -10,6 +10,7 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
+import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -475,9 +476,14 @@ public final class SelfTests {
         check(Math.abs(five - 11.5f) < 0.001f, "level 5 should add 1.5: " + five);
     }
 
-    private static Flame_Strike_Entity findVisualSigil(ServerLevel level, FakePlayer fake) {
-        return level.getEntitiesOfClass(Flame_Strike_Entity.class, fake.getBoundingBox().inflate(6.0),
-                entity -> entity.getTags().contains(SoulSigilManager.VISUAL_TAG)).stream().findFirst().orElse(null);
+    private static Flame_Strike_Entity findChargeSigil(ServerLevel level, FakePlayer fake) {
+        return level.getEntitiesOfClass(Flame_Strike_Entity.class, fake.getBoundingBox().inflate(8.0),
+                entity -> entity.getTags().contains(SoulSigilManager.SIGIL_TAG)).stream().findFirst().orElse(null);
+    }
+
+    private static Ignis_Fireball_Entity findSoulFireball(ServerLevel level, FakePlayer fake) {
+        return level.getEntitiesOfClass(Ignis_Fireball_Entity.class, fake.getBoundingBox().inflate(12.0),
+                entity -> entity.getOwner() == fake && entity.isSoul()).stream().findFirst().orElse(null);
     }
 
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
@@ -495,47 +501,64 @@ public final class SelfTests {
         ToolStack tool = ToolStack.from(sword);
         UnburnedSoulModifier modifier = new UnburnedSoulModifier();
         ModifierEntry entry = new ModifierEntry(Modifiers.UNBURNED_SOUL_ID, 1);
-
-        InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
-        check(use.consumesAction(), "right-click charge did not start");
-        check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
-        tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
-        modifier.onUsingTick(tool, entry, fake, 0);
-        check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm soul sigil preview");
-        Flame_Strike_Entity preview = findVisualSigil(level, fake);
-        check(preview != null && preview.isSoul() && preview.isWaiting(), "charge preview is not a waiting blue Flame Strike sigil");
-        check(Math.abs(preview.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + preview.getRadius());
-        LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
-        MinecraftForge.EVENT_BUS.post(event);
-        check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10, got " + event.getAmount());
-
-        Zombie target = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie insideSigil = spawnTarget(level, spawn.getX() + 1.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        // 2.05 blocks from the player: outside the 0.3-power sigil AABB even with the zombie's own half-width, but inside the release explosion radius.
+        Zombie outsideSigil = spawnTarget(level, spawn.getX() + 2.55, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie critTarget = null;
         try {
-            float before = target.getHealth();
+            InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+            check(use.consumesAction(), "right-click charge did not start");
+            check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
+            tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
+            modifier.onUsingTick(tool, entry, fake, 0);
+            check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm flame sigil");
+            Flame_Strike_Entity sigil = findChargeSigil(level, fake);
+            check(sigil != null && sigil.isSoul(), "charge effect is not the real blue Flame Strike sigil");
+            check(sigil.getDuration() == Integer.MAX_VALUE && sigil.getWaitTime() == 0, "charge sigil is visual-only instead of the active native damage phase");
+            check(Math.abs(sigil.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + sigil.getRadius());
+
+            // The real Flame Strike entity deals damage every 10 ticks. Its 60-tick (0.3 power) footprint reaches x+1.5 but not x+2.55.
+            float insideBefore = insideSigil.getHealth();
+            float outsideBefore = outsideSigil.getHealth();
+            for (int i = 0; i < 10; i++) sigil.tick();
+            check(!sigil.isWaiting(), "native sigil never entered its active damage phase");
+            check(insideSigil.getHealth() < insideBefore || !insideSigil.isAlive(), "charging sigil did not continuously damage a target inside its footprint");
+            check(outsideSigil.getHealth() == outsideBefore, "charge damage used the wrong footprint; target outside the sigil was hurt");
+
+            LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
+            MinecraftForge.EVENT_BUS.post(event);
+            check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10, got " + event.getAmount());
+
+            float blastBefore = outsideSigil.getHealth();
+            float fakeBefore = fake.getHealth();
             boolean stopped = modifier.onStoppedUsing(tool, entry, fake, 0);
             ModifierUtil.finishUsingItem(tool);
             fake.stopUsingItem();
             check(stopped && !UnburnedSoulModifier.isCharging(fake), "charging state was not cleared on release");
-            check(!SoulSigilManager.hasCharge(fake.getUUID()) && preview.isRemoved(), "releasing did not remove the charge preview sigil");
-            check(SoulSigilManager.activeTransientCount() >= 1, "release did not summon a Cataclysm soul sigil");
-            Flame_Strike_Entity summoned = findVisualSigil(level, fake);
-            check(summoned != null && summoned.isSoul() && summoned.isWaiting(), "summoned circle is not the boss's waiting soul sigil");
-            check(Math.abs(summoned.getRadius() - 2.55f) < 0.01f, "summoned sigil should use the charged AoE radius, got " + summoned.getRadius());
-            check(target.getHealth() < before || !target.isAlive(), "release explosion did not damage nearby target (before=" + before + ")");
+            check(!SoulSigilManager.hasCharge(fake.getUUID()) && sigil.isRemoved(), "releasing did not remove the charge sigil before the explosion");
+            check(outsideSigil.getHealth() < blastBefore || !outsideSigil.isAlive(), "native release explosion did not hurt the target outside the sigil but inside explosion radius");
+            check(fake.getHealth() == fakeBefore, "native release explosion damaged its player source");
             check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "empowered critical window not started");
             float power = fake.getPersistentData().getFloat(UnburnedSoulModifier.EMPOWERED_POWER);
             check(Math.abs(power - 0.3f) < 0.001f, "60 ticks should store power 0.3, got " + power);
 
-            Zombie critTarget = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 2.5);
-            try {
-                float critBefore = critTarget.getHealth();
-                int beforeCritSigils = SoulSigilManager.activeTransientCount();
-                ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
-                modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
-                check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "empowered critical did not trigger its explosion");
-                check(SoulSigilManager.activeTransientCount() == beforeCritSigils + 1, "empowered critical did not summon another soul sigil");
-            } finally { critTarget.discard(); }
-        } finally { SoulSigilManager.clearAll(); target.discard(); resetPlayer(fake); }
+            critTarget = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 2.5);
+            float critBefore = critTarget.getHealth();
+            ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
+            modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
+            Ignis_Fireball_Entity fireball = findSoulFireball(level, fake);
+            check(fireball != null, "empowered critical did not summon Cataclysm's Ignis fireball");
+            check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0, "summoned fireball was not armed and aimed at the critical target");
+            for (int i = 0; i < 40 && !fireball.isRemoved(); i++) fireball.tick();
+            check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native Ignis fireball did not hit and damage the critical target");
+            check(fireball.isRemoved(), "native Ignis fireball did not resolve its hit");
+        } finally {
+            SoulSigilManager.clearAll();
+            if (critTarget != null) critTarget.discard();
+            insideSigil.discard();
+            outsideSigil.discard();
+            resetPlayer(fake);
+        }
     }
 
     private static void testScorching(ServerLevel level, FakePlayer fake) {

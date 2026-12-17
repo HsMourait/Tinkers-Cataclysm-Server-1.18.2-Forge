@@ -157,13 +157,13 @@ require-resource-pack=true
 
 ### 未焚之魂
 
-- 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力期间在脚下生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）法阵**并跟随玩家，半径从 1.2 随蓄力线性长到 3.5。它就是焰魔（Ignis）BOSS 使用的法阵实体与客户端原版渲染，不是自绘粒子圈。
+- 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力期间在脚下生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）法阵**并跟随玩家，半径从 1.2 随蓄力线性长到 3.5。它处于原版实体的主动伤害阶段（`waitTime=0`、`duration=Integer.MAX_VALUE`），会按灾变自身逻辑持续对范围内的敌人结算伤害并施加炽热烙印；不是纯视觉粒子。
 - 蓄力期间 Forge `LivingHurtEvent` 在任何防护计算前把受到的伤害乘以 0.5。
-- 松开时至少蓄力 10 tick（0.5 秒）才触发；不足 0.5 秒不爆炸、不进入强化状态。
+- 松开时至少蓄力 10 tick（0.5 秒）才触发；不足 0.5 秒会撤掉法阵，但不爆炸、不进入强化状态。
 - 蓄力比例 `p = clamp(ticks / 200, 0.05, 1.0)`，10 秒后 `p = 1`，继续蓄力不增加效果。
-  - 松开时保留原有范围伤害公式并召唤同样大小的原版蓝色魂焰法阵：半径 `1.5 + 3.5p` 格，伤害 `6 + 20p`，不含施放者及盟友；法阵显示 24 tick 后回收，同时播放魂焰火花与音效。
-  - 强化窗口：`40 + 160p` tick；窗口内用该武器每次近战暴击都会在命中目标脚下再召唤小号原版蓝色魂焰法阵并结算原范围伤害：半径 `1.2 + 1.3p`，伤害 `4 + 12p`，显示 14 tick。
-  - 实现：`SoulSigilManager` 直接生成灾变已注册的 `Flame_Strike_Entity`，并标记为纯视觉实体；它们永远停留在等待态，因此法阵的伤害仍只由原有 `SoulFlameEffects` 公式结算，不会叠加灾变实体的额外伤害或烙印。法阵在最后 6 tick 缩小后移除；死亡、退出、换维度与关服时清理，不随存档留下永久法阵。时间与半径常量集中在 `SoulFlameEffects`。
+  - 蓄力结束时先收回仍在造成持续伤害的法阵，再调用原版 `Level.explode(player, x, y + 0.1, z, power, Explosion.BlockInteraction.NONE)`：伤害、击退、粒子与音效均由原生爆炸产生，不破坏方块、不伤施放者。第一阶段强度 `power = 0.75 + 1.25p`（满蓄力 2.0，作用半径约 4 格），第二步可再调。
+  - 强化窗口：`40 + 160p` tick；窗口内用该武器每次近战暴击都会从玩家朝命中目标发射**一枚灾变原版蓝色 `Ignis_Fireball_Entity`**（`soul=true`、已武装）。其命中伤害、1.0 威力爆炸、炽热烙印与命中回复均走灾变实体的原生代码，不再手动结算范围伤害或生成小法阵。第一阶段初速 `0.9 + 0.6p`；伤害与初速都留待第二步细调。
+  - 实现：`SoulSigilManager` 持有当前玩家的真实伤害法阵；死亡、退出、换维度、取消蓄力与关服时清理。来自异常中断存档的未管理法阵会在加入世界时取消，不留下永久伤害区域。数值常量集中在 `SoulFlameEffects`。
 
 ## 服务端版相对双端版的改动清单
 
@@ -208,7 +208,7 @@ require-resource-pack=true
   2. 部件制作台：原料配方将腾炎锭解析为 ignitium、1 锭=1 单位；用匠魂真实的 `PartRecipe.partialMatch/matches/assemble` 和通用模板逐项验证 14 种可用图案及成本，产物材料均为 `tinkers_cataclysm:ignitium`；弓弦不在可用列表。
   3. 11 个自有配方数量正确、10 个 `ModifierRecipe` 解析后的材料数量/槽位/最高等级正确；熔岩行者已从护腿升级迁为靴子能力，无冶炼/浇筑/熔化配方。
   4. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
-  5. 未焚之魂蓄力减伤、0.5 秒门槛、原范围伤害与强化暴击二段伤害；蓄力时存在灾变 `Flame_Strike_Entity` 蓝色等待态法阵且半径按蓄力变化，释放后预览被回收并生成 24 tick 魂焰法阵，强化暴击再召唤一枚。
+  5. 未焚之魂：蓄力减伤与 0.5 秒门槛；蓄力法阵是灾变的真实 `Flame_Strike_Entity` 蓝色主动伤害态，手算推进 10 tick 后只伤害法阵范围内目标；释放后法阵立刻移除，范围外但爆炸半径内的目标被原生爆炸伤害，施放者不受伤；强化暴击生成玩家拥有的已武装蓝色 `Ignis_Fireball_Entity`，逐 tick 推进后确实命中并伤害暴击目标。
   6. 灼伤大气：默认启用、ELYTRA 标记；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）后，胸甲 `canElytraFly` 立即变 false、飞行钩子要求停止；再次切换恢复。
   7. 熔岩行者：护腿上的旧位置不触发，靴子层才激活；解析到熔岩表面锚点、执行原有表面着地/速度逻辑；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
 - 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接。**仅发给真实玩家的临时碰撞方块包与客户端实际移动手感不能由 `FakePlayer` 验证**，仍需图形客户端实机确认；本次没有把发包路径当作已实机验收。
@@ -217,7 +217,7 @@ require-resource-pack=true
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.0.jar` | 97534 | SHA-256 `cdedcf28267c2da9864caa5c9b76b4302f046245f5c02c06a19e193b77d70f96` |
+| `tinkers_cataclysm-0.2.0.jar` | 95523 | SHA-256 `d5ebf13eda823bbb3b95cfe4fc6ef52fdd60a49b5423e6d1c97cb3068ad92d68` |
 | `tinkers_cataclysm-server-resources-0.2.0.zip` | 81374 | SHA-256 `5b3bd8f9ff4919c23a0483c9690a66f3c0a6e13438a8f515d38b3daba6861a10`；SHA-1 `6921a888a707a8be7930db1e62de387422e3fd07` |
 
 发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次特性修复只改了服务端 Java、熔岩行者配方与文档，可选资源包的校验值未变。

@@ -6,173 +6,105 @@ import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
-import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
-import java.util.ArrayList;
 import java.util.HashMap;
-import java.util.Iterator;
-import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Uses Cataclysm's own Flame Strike entity and client renderer for the soul-flame sigils. The entities created here are
- * deliberately kept in the waiting state forever: they are the real boss sigil texture/animation, while damage remains
- * owned by SoulFlameEffects' existing area formulas. A managed entity is removed at the end of its short visual life.
+ * Owns the active Cataclysm Flame Strike sigil while Unburned Soul is charging. The sigil uses Cataclysm's own entity
+ * ticking: after a very short warmup it remains in the active damage phase for the whole (unlimited) charge and deals
+ * its native periodic damage to enemies inside its bounding box. Releasing discards it so SoulFlameEffects can fire the
+ * native explosion; critical hits are handled separately with Ignis_Fireball_Entity.
  */
 @Mod.EventBusSubscriber(modid = TinkersCataclysm.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SoulSigilManager {
-    public static final String VISUAL_TAG = "tinkers_cataclysm:soul_sigil_visual";
-    private static final int NEVER = Integer.MAX_VALUE;
-    private static final int SHRINK_TICKS = 6;
-    private static final Map<UUID, PreviewSigil> PREVIEWS = new HashMap<>();
-    private static final List<TransientSigil> TRANSIENTS = new ArrayList<>();
+    public static final String SIGIL_TAG = "tinkers_cataclysm:unburned_soul_charge_sigil";
+    private static final Map<UUID, ActiveSigil> CHARGES = new HashMap<>();
 
     private SoulSigilManager() {}
 
-    private static final class PreviewSigil {
+    private static final class ActiveSigil {
         final Flame_Strike_Entity entity;
         float radius;
 
-        PreviewSigil(Flame_Strike_Entity entity, float radius) {
+        ActiveSigil(Flame_Strike_Entity entity, float radius) {
             this.entity = entity;
             this.radius = radius;
         }
     }
 
-    private static final class TransientSigil {
-        final ServerLevel level;
-        final Flame_Strike_Entity entity;
-        final float initialRadius;
-        final long expireTick;
-        float lastRadius;
-
-        TransientSigil(ServerLevel level, Flame_Strike_Entity entity, float initialRadius, long expireTick) {
-            this.level = level;
-            this.entity = entity;
-            this.initialRadius = initialRadius;
-            this.expireTick = expireTick;
-            this.lastRadius = initialRadius;
-        }
-    }
-
-    /** Creates the genuine boss soul sigil if necessary, then keeps it under the charging player and grows it. */
+    /** Creates the real damaging boss sigil if necessary, then keeps it under the charging player and grows it. */
     public static void updateCharge(ServerPlayer player, float radius) {
         ServerLevel level = player.getLevel();
-        PreviewSigil preview = PREVIEWS.get(player.getUUID());
-        if (preview != null && (preview.entity.isRemoved() || preview.entity.level != level)) {
-            preview.entity.discard();
-            PREVIEWS.remove(player.getUUID());
-            preview = null;
+        ActiveSigil active = CHARGES.get(player.getUUID());
+        if (active != null && (active.entity.isRemoved() || active.entity.level != level)) {
+            active.entity.discard();
+            CHARGES.remove(player.getUUID());
+            active = null;
         }
-        if (preview == null) {
-            Flame_Strike_Entity sigil = createWaitingSigil(level, player, player.getX(), player.getY() + 0.06, player.getZ(), player.getYRot(), radius);
-            preview = new PreviewSigil(sigil, radius);
-            PREVIEWS.put(player.getUUID(), preview);
+        if (active == null) {
+            // duration=Integer.MAX_VALUE with no wait/delay: native active phase, native repeating damage, no expiry.
+            Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, player.getX(), player.getY() + 0.06, player.getZ(), player.getYRot(), Integer.MAX_VALUE, 0, 0, radius, true, player);
+            sigil.addTag(SIGIL_TAG);
+            active = new ActiveSigil(sigil, radius);
+            CHARGES.put(player.getUUID(), active);
             if (!level.addFreshEntity(sigil)) {
-                PREVIEWS.remove(player.getUUID());
+                CHARGES.remove(player.getUUID());
                 return;
             }
         } else {
-            sigilPose(preview.entity, player.getX(), player.getY() + 0.06, player.getZ());
-            if (Math.abs(preview.radius - radius) > 0.001f) {
-                preview.entity.setRadius(radius);
-                preview.radius = radius;
+            sigilPose(active.entity, player.getX(), player.getY() + 0.06, player.getZ());
+            if (Math.abs(active.radius - radius) > 0.001f) {
+                active.entity.setRadius(radius);
+                active.radius = radius;
             }
         }
-    }
-
-    /** Spawns a short-lived visual-only blue sigil at an already resolved impact position. */
-    public static void spawnTransient(ServerLevel level, LivingEntity caster, double x, double y, double z, float rotation, float radius, int lifetimeTicks) {
-        Flame_Strike_Entity sigil = createWaitingSigil(level, caster, x, y, z, rotation, radius);
-        TransientSigil entry = new TransientSigil(level, sigil, radius, level.getGameTime() + lifetimeTicks);
-        TRANSIENTS.add(entry);
-        if (!level.addFreshEntity(sigil)) {
-            TRANSIENTS.remove(entry);
-        }
-    }
-
-    private static Flame_Strike_Entity createWaitingSigil(ServerLevel level, LivingEntity caster, double x, double y, double z, float rotation, float radius) {
-        Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, x, y, z, rotation, 0, NEVER, 0, radius, true, caster);
-        sigil.addTag(VISUAL_TAG);
-        return sigil;
     }
 
     private static void sigilPose(Flame_Strike_Entity sigil, double x, double y, double z) {
         if (sigil.getX() != x || sigil.getY() != y || sigil.getZ() != z) sigil.setPos(x, y, z);
     }
 
-    /** Removes the charge sigil, normally called on release or when charging ends. */
+    /** Removes the charge sigil when releasing, cancelling, dying or leaving. Its damage never runs after this call. */
     public static void clearCharge(UUID playerId) {
-        PreviewSigil preview = PREVIEWS.remove(playerId);
-        if (preview != null) preview.entity.discard();
+        ActiveSigil active = CHARGES.remove(playerId);
+        if (active != null) active.entity.discard();
     }
 
-    /** Drops a preview promptly if a player dies, logs out or changes dimension before the item hook fires. */
+    /** Drops the sigil promptly if a player dies, logs out or changes dimension without the release hook firing. */
     public static void tickPlayer(Player player) {
-        if (!(player instanceof ServerPlayer serverPlayer) || !PREVIEWS.containsKey(player.getUUID())) return;
+        if (!(player instanceof ServerPlayer serverPlayer) || !CHARGES.containsKey(player.getUUID())) return;
         if (!UnburnedSoulModifier.isCharging(serverPlayer)) clearCharge(player.getUUID());
     }
 
-    private static boolean isManaged(Entity entity) {
-        for (PreviewSigil preview : PREVIEWS.values()) if (preview.entity == entity) return true;
-        for (TransientSigil transientSigil : TRANSIENTS) if (transientSigil.entity == entity) return true;
-        return false;
-    }
-
-    /** Persisted visual tags from an interrupted server must never leave permanent ghost sigils in a world. */
+    /** A persisted tagged sigil from an interrupted server must not reappear as a permanent damage field. */
     @SubscribeEvent
     public static void onEntityJoinWorld(EntityJoinWorldEvent event) {
         Entity entity = event.getEntity();
-        if (entity instanceof Flame_Strike_Entity && entity.getTags().contains(VISUAL_TAG) && !isManaged(entity)) {
-            event.setCanceled(true);
-        }
-    }
-
-    @SubscribeEvent
-    public static void onServerTick(TickEvent.ServerTickEvent event) {
-        if (event.phase != TickEvent.Phase.END) return;
-        Iterator<TransientSigil> iterator = TRANSIENTS.iterator();
-        while (iterator.hasNext()) {
-            TransientSigil sigil = iterator.next();
-            if (sigil.entity.isRemoved()) {
-                iterator.remove();
-                continue;
-            }
-            long remaining = sigil.expireTick - sigil.level.getGameTime();
-            if (remaining <= 0L) {
-                sigil.entity.discard();
-                iterator.remove();
-                continue;
-            }
-            if (remaining < SHRINK_TICKS) {
-                float nextRadius = sigil.initialRadius * Math.max(0.05f, remaining / (float)SHRINK_TICKS);
-                if (Math.abs(nextRadius - sigil.lastRadius) > 0.001f) {
-                    sigil.entity.setRadius(nextRadius);
-                    sigil.lastRadius = nextRadius;
+        if (entity instanceof Flame_Strike_Entity && entity.getTags().contains(SIGIL_TAG)) {
+            boolean managed = false;
+            for (ActiveSigil active : CHARGES.values()) {
+                if (active.entity == entity) {
+                    managed = true;
+                    break;
                 }
             }
+            if (!managed) event.setCanceled(true);
         }
     }
 
     /** Called on death, logout, dimension change and server stop. */
     public static void clearAll() {
-        for (PreviewSigil preview : PREVIEWS.values()) preview.entity.discard();
-        for (TransientSigil sigil : TRANSIENTS) sigil.entity.discard();
-        PREVIEWS.clear();
-        TRANSIENTS.clear();
-    }
-
-    public static int activeTransientCount() {
-        return TRANSIENTS.size();
+        for (ActiveSigil active : CHARGES.values()) active.entity.discard();
+        CHARGES.clear();
     }
 
     public static boolean hasCharge(UUID playerId) {
-        return PREVIEWS.containsKey(playerId);
+        return CHARGES.containsKey(playerId);
     }
 }
