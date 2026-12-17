@@ -52,8 +52,8 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
     public static final int COOLDOWN_TICKS = 200;
     /** Vanilla client retries startUseItem every five ticks while right-click is held and it is not locally using. */
     public static final int HOLD_REQUEST_INTERVAL_TICKS = 5;
-    /** More than one missed request (plus jitter) means the button is no longer held. */
-    public static final int HOLD_TIMEOUT_TICKS = 10;
+    /** Release is recognised one tick after the last 5-tick heartbeat could have been on time. */
+    public static final int HOLD_TIMEOUT_TICKS = 5;
     /** Effect ticks are only trusted just past the last observed request; the root stays until the full timeout. */
     private static final int EFFECT_CONFIRM_SLACK_TICKS = 2;
     public static final String EMPOWERED_UNTIL = "tinkers_cataclysm:unburned_soul_until";
@@ -66,8 +66,9 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
     private static final UUID ROOT_KNOCKBACK_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000002");
     private static final String ROOT_KNOCKBACK_NAME = "tinkers_cataclysm.unburned_soul.knockback_resistance";
     public static final double CHARGE_KNOCKBACK_RESISTANCE = 0.5;
-    private static final EnumSet<ClientboundPlayerPositionPacket.RelativeArgument> KEEP_CLIENT_ROTATION =
-            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT);
+    private static final EnumSet<ClientboundPlayerPositionPacket.RelativeArgument> PRESERVE_CLIENT_ROTATION_AND_VERTICAL =
+            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT,
+                    ClientboundPlayerPositionPacket.RelativeArgument.Y);
     private static final Map<UUID, ActiveCharge> ACTIVE_CHARGES = new HashMap<>();
 
     private static final class ActiveCharge {
@@ -179,9 +180,11 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         if (knockback != null && knockback.getModifier(ROOT_KNOCKBACK_UUID) == null) {
             knockback.addTransientModifier(new AttributeModifier(ROOT_KNOCKBACK_UUID, ROOT_KNOCKBACK_NAME, CHARGE_KNOCKBACK_RESISTANCE, AttributeModifier.Operation.ADDITION));
         }
-        player.setDeltaMovement(Vec3.ZERO);
-        player.hurtMarked = true;
-        player.fallDistance = 0.0f;
+        Vec3 motion = player.getDeltaMovement();
+        if (motion.x != 0.0 || motion.z != 0.0) {
+            player.setDeltaMovement(0.0, motion.y, 0.0);
+            player.hurtMarked = true;
+        }
     }
 
     /** Removes both temporary attribute modifiers. Safe to call repeatedly, including on death/logout/dimension change. */
@@ -196,10 +199,9 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
     }
 
     /**
-     * Server-tick driver for the charge. Walking input is already suppressed by zero MOVEMENT_SPEED, but jumping,
-     * creative flight, current and knockback bypass an attribute-only root. The server therefore also keeps the
-     * player's position anchored (preserving the client's rotation) and clears motion for as long as the charge is
-     * alive. The sigil itself stays fixed at the position where it first appeared and is never moved by a correction.
+     * Server-tick driver for the charge. Only horizontal drift is anchored: vertical motion is left to normal jump,
+     * gravity and fall physics, and horizontal corrections preserve the client's predicted height and rotation. The
+     * sigil itself stays fixed at the position where it first appeared and is never moved by a correction.
      */
     public static void tickCharging(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
@@ -219,29 +221,30 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
             return;
         }
         beginChargeLock(serverPlayer);
-        enforceAnchor(serverPlayer, charge);
+        enforceHorizontalAnchor(serverPlayer, charge);
         if (!areEffectsConfirmed(serverPlayer)) return;
         int elapsed = Math.max(0, serverPlayer.tickCount - charge.startTick);
         if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
         SoulFlameEffects.updateChargeSigil(serverPlayer, SoulFlameEffects.chargeRatio(elapsed), elapsed);
     }
 
-    private static void enforceAnchor(ServerPlayer player, ActiveCharge charge) {
-        player.setDeltaMovement(Vec3.ZERO);
-        player.hurtMarked = true;
-        player.fallDistance = 0.0f;
+    private static void enforceHorizontalAnchor(ServerPlayer player, ActiveCharge charge) {
+        Vec3 motion = player.getDeltaMovement();
+        if (motion.x != 0.0 || motion.z != 0.0) {
+            player.setDeltaMovement(0.0, motion.y, 0.0);
+            player.hurtMarked = true;
+        }
         double dx = player.getX() - charge.anchorX;
-        double dy = player.getY() - charge.anchorY;
         double dz = player.getZ() - charge.anchorZ;
-        if (dx * dx + dy * dy + dz * dz > 1.0E-8) {
+        if (dx * dx + dz * dz > 1.0E-8) {
             if (player.connection != null) {
-                // Relative rotation arguments keep the client's current look angles instead of snapping the camera.
-                player.connection.teleport(charge.anchorX, charge.anchorY, charge.anchorZ,
-                        player.getYRot(), player.getXRot(), KEEP_CLIENT_ROTATION);
+                // Keep the client's look angles and predicted height: only horizontal drift is corrected.
+                player.connection.teleport(charge.anchorX, player.getY(), charge.anchorZ,
+                        player.getYRot(), player.getXRot(), PRESERVE_CLIENT_ROTATION_AND_VERTICAL);
             }
             // FakePlayer's dummy connection ignores teleport; moving the server entity also covers that handler.
-            player.moveTo(charge.anchorX, charge.anchorY, charge.anchorZ, player.getYRot(), player.getXRot());
-            player.setDeltaMovement(Vec3.ZERO);
+            player.moveTo(charge.anchorX, player.getY(), charge.anchorZ, player.getYRot(), player.getXRot());
+            player.setDeltaMovement(0.0, motion.y, 0.0);
         }
     }
 
@@ -269,8 +272,6 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         ActiveCharge charge = ACTIVE_CHARGES.remove(player.getUUID());
         if (charge == null) return;
         clearChargeLock(player);
-        player.setDeltaMovement(Vec3.ZERO);
-        player.hurtMarked = true;
         if (released) {
             int elapsed = Math.max(0, charge.lastRequestTick - charge.startTick);
             SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(player.getUUID());

@@ -706,14 +706,17 @@ public final class SelfTests {
             MinecraftForge.EVENT_BUS.post(event);
             check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10 immediately, got " + event.getAmount());
 
-            // A real root, not just zero movement speed: jumping/creative flight, velocity and external displacement
-            // are all corrected back to the stored anchor while look rotation remains entirely client-owned.
+            // A horizontal root, not a position freeze: jumping/falling remains vertical and smooth, while horizontal
+            // drift is pulled back to the anchor and horizontal velocity is cleared. Rotation stays client-owned.
             fake.moveTo(anchorX + 1.0, anchorY + 0.7, anchorZ - 0.4, 37.5f, 18.25f);
             fake.setDeltaMovement(0.4, 0.3, 0.2);
             UnburnedSoulModifier.tickCharging(fake);
-            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getY() - anchorY) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "jumping/knockback displacement was not pulled back by the server root");
-            check(fake.getDeltaMovement().lengthSqr() < 1.0E-16, "the server root did not clear displacement velocity");
+            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "horizontal jump/knockback displacement was not pulled back by the server root");
+            check(Math.abs(fake.getY() - (anchorY + 0.7)) < 1.0E-8, "the root froze the player's vertical position in the air");
+            check(Math.abs(fake.getDeltaMovement().x) < 1.0E-8 && Math.abs(fake.getDeltaMovement().z) < 1.0E-8 && Math.abs(fake.getDeltaMovement().y - 0.3) < 1.0E-8, "the horizontal root cleared vertical jump/fall velocity or left horizontal drift");
             check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "the server root reset the player's look rotation");
+            fake.moveTo(anchorX, anchorY, anchorZ, 37.5f, 18.25f);
+            fake.setDeltaMovement(Vec3.ZERO);
 
             // 1.4 seconds: still charging and rooted, but no sigil or periodic pulse exists yet.
             advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS - 1);
@@ -769,8 +772,8 @@ public final class SelfTests {
             check(Math.abs(insideSigil.getHealth() - (afterFirstPulse - 3.0f)) < 0.001f, "second 0.5-second pulse should deal exactly 3 damage, drop=" + (afterFirstPulse - insideSigil.getHealth()));
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "a failed 15% brand roll still added a Blazing Brand stack");
 
-            // Grow to 60 ticks (power 0.3), then try to jump 7 blocks away. The root must pull the player back,
-            // clear velocity, keep attributes and preserve look angles; the sigil remains at its fixed anchor.
+            // Grow to 60 ticks (power 0.3), then try to jump 7 blocks away. The horizontal root must pull X/Z back,
+            // keep vertical displacement/velocity, preserve look angles and keep the sigil at its fixed anchor.
             advanceHeldCharge(fake, sword, startTick, startTick + 60);
             check(Math.abs(sigil.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + sigil.getRadius());
             double displacedX = anchorX + 7.0;
@@ -779,8 +782,9 @@ public final class SelfTests {
             fake.moveTo(displacedX, displacedY, displacedZ, 37.5f, 18.25f);
             fake.setDeltaMovement(0.4, 0.3, 0.2);
             UnburnedSoulModifier.tickCharging(fake);
-            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getY() - anchorY) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "server root did not reverse a seven-block jump/forced displacement");
-            check(fake.getDeltaMovement().lengthSqr() < 1.0E-16, "server root did not clear displacement velocity after the sigil appeared");
+            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "horizontal server root did not reverse a seven-block displacement");
+            check(Math.abs(fake.getY() - displacedY) < 1.0E-8, "server root froze vertical displacement after the sigil appeared");
+            check(Math.abs(fake.getDeltaMovement().x) < 1.0E-8 && Math.abs(fake.getDeltaMovement().z) < 1.0E-8 && Math.abs(fake.getDeltaMovement().y - 0.3) < 1.0E-8, "server root cleared vertical velocity or left horizontal drift after the sigil appeared");
             check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "server root changed the displaced player's look rotation");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8 && Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "root modifiers did not persist on the anchored player");
             check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "sigil moved instead of staying at the manifestation anchor");
