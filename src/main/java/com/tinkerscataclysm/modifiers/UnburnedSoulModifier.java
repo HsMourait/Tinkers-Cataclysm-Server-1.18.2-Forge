@@ -33,8 +33,9 @@ import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 import java.util.UUID;
 
 /**
- * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). The first 0.5 seconds do not count.
- * Releasing after 0.5s resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers critical hits.
+ * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). Root and damage reduction start
+ * immediately, but the stationary sigil is not shown and release does nothing until 1.5 seconds have elapsed. Releasing
+ * after that resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers critical hits.
  */
 public class UnburnedSoulModifier extends SingleLevelModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
     private static final ResourceLocation CHARGING = TinkersCataclysm.id("unburned_soul_charging");
@@ -78,8 +79,8 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
     public void onUsingTick(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int timeLeft) {
         if (!(entity instanceof ServerPlayer player) || !tool.getPersistentData().getBoolean(CHARGING)) return;
         tickChargeLock(player);
-        if ((entity.tickCount & 1) != 0) return;
         int elapsed = Math.max(0, entity.tickCount - tool.getPersistentData().getInt(CHARGE_START));
+        if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
         SoulFlameEffects.updateChargeSigil(player, SoulFlameEffects.chargeRatio(elapsed), elapsed);
     }
 
@@ -102,14 +103,14 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         data.remove(CHARGING);
         data.remove(CHARGE_START);
         if (!wasCharging) return;
-        SoulSigilManager.clearCharge(entity.getUUID());
+        SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(entity.getUUID());
         if (!(entity instanceof ServerPlayer player)) return;
         player.getCooldowns().addCooldown(tool.getItem(), COOLDOWN_TICKS);
         clearChargeLock(player);
 
         int elapsed = Math.max(0, player.tickCount - startTick);
         if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
-        SoulFlameEffects.releaseSoulFlame(player, SoulFlameEffects.chargeRatio(elapsed));
+        SoulFlameEffects.releaseSoulFlame(player, SoulFlameEffects.chargeRatio(elapsed), anchor);
     }
 
     @Override
@@ -143,7 +144,7 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         }
     }
 
-    /** Removes the root modifier and anchor. Safe to call repeatedly, including on death/logout/dimension change. */
+    /** Removes both temporary attribute modifiers. Safe to call repeatedly, including on death/logout/dimension change. */
     public static void clearChargeLock(Player player) {
         CompoundTag data = player.getPersistentData();
         if (player instanceof ServerPlayer) {

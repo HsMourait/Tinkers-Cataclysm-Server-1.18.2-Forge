@@ -12,23 +12,26 @@ import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 
+import javax.annotation.Nullable;
+
 /** Charge scaling and the native combat effects used by 未焚之魂. */
 public final class SoulFlameEffects {
-    public static final int MIN_CHARGE_TICKS = 10;
+    /** No sigil or release effect before 1.5 seconds; the root and damage reduction still begin on use. */
+    public static final int MIN_CHARGE_TICKS = 30;
     public static final int MAX_CHARGE_TICKS = 200;
     public static final float CHARGE_SIGIL_MIN_RADIUS = 1.2f;
     public static final float CHARGE_SIGIL_MAX_RADIUS = 3.5f;
-    /** Stage-one values: a native explosion is twice as wide as its strength at full charge. */
-    public static final float EXPLOSION_MIN_POWER = 0.75f;
-    public static final float EXPLOSION_MAX_POWER = 2.0f;
+    /** Native explosions affect entities out to twice the strength passed to {@code Level.explode}. */
+    public static final float NATIVE_EXPLOSION_RADIUS_PER_POWER = 2.0f;
+    public static final float EXPLOSION_RADIUS_MULTIPLIER = 1.5f;
     public static final float FIREBALL_MIN_SPEED = 0.9f;
     public static final float FIREBALL_MAX_SPEED = 1.5f;
     public static final float FIREBALL_ABOVE_HEAD = 2.0f;
-    private static final float MIN_POWER = 0.05f;
+    private static final float MIN_POWER = MIN_CHARGE_TICKS / (float)MAX_CHARGE_TICKS;
 
     private SoulFlameEffects() {}
 
-    /** Linear ramp from 0.05 at 0.5s to 1.0 at 10s, then clamped for unlimited overcharge. */
+    /** Linear ramp from 0.15 at 1.5s to 1.0 at 10s, then clamped for unlimited overcharge. */
     public static float chargeRatio(int elapsedTicks) {
         return Mth.clamp(elapsedTicks / (float)MAX_CHARGE_TICKS, MIN_POWER, 1.0f);
     }
@@ -38,23 +41,37 @@ public final class SoulFlameEffects {
         return Mth.lerp(Mth.clamp(ratio, 0.0f, 1.0f), CHARGE_SIGIL_MIN_RADIUS, CHARGE_SIGIL_MAX_RADIUS);
     }
 
-    /** Keeps the active Cataclysm Flame Strike sigil under the player while charging. */
+    /** Effective entity reach of the native release explosion for a given visible sigil radius. */
+    public static float explosionRadiusForSigil(float sigilRadius) {
+        return sigilRadius * EXPLOSION_RADIUS_MULTIPLIER;
+    }
+
+    /** Converts the requested blast radius into the strength argument consumed by vanilla's explosion formula. */
+    public static float explosionPowerForSigil(float sigilRadius) {
+        return explosionRadiusForSigil(sigilRadius) / NATIVE_EXPLOSION_RADIUS_PER_POWER;
+    }
+
+    /** Grows the active Cataclysm Flame Strike sigil's radius; its spawn position stays fixed. */
     public static void updateChargeSigil(ServerPlayer player, float ratio, int elapsedTicks) {
         SoulSigilManager.updateCharge(player, chargeSigilRadius(ratio), elapsedTicks);
     }
 
     /**
-     * Ends a charge of at least 0.5s. The active sigil is removed and a native explosion (no block damage) resolves the
-     * release; damage, knockback, particles and sound are all produced by vanilla's explosion path. The charged
-     * window for critical-hit fireballs starts at the same time.
+     * Ends a charge of at least 1.5s. A native explosion (no block damage) originates at the fixed sigil's position and
+     * its effective entity reach is 1.5 times that sigil's radius. Damage, knockback, particles and sound use vanilla's
+     * explosion path; the empowered critical-hit window starts at the same time.
      */
-    public static void releaseSoulFlame(ServerPlayer player, float power) {
+    public static void releaseSoulFlame(ServerPlayer player, float power, @Nullable SoulSigilManager.SigilAnchor anchor) {
         float clamped = Mth.clamp(power, MIN_POWER, 1.0f);
         ServerLevel level = (ServerLevel)player.level;
-        SoulSigilManager.clearCharge(player.getUUID());
-        float explosionPower = Mth.lerp(clamped, EXPLOSION_MIN_POWER, EXPLOSION_MAX_POWER);
-        level.explode(player, player.getX(), player.getY() + 0.1, player.getZ(), explosionPower, Explosion.BlockInteraction.NONE);
-        soulExplosionBurst(level, player.getX(), player.getY() + 0.35, player.getZ(), explosionPower);
+        float sigilRadius = anchor != null ? anchor.radius() : chargeSigilRadius(clamped);
+        double blastX = anchor != null ? anchor.x() : player.getX();
+        double blastY = anchor != null ? anchor.y() : player.getY() + 0.1;
+        double blastZ = anchor != null ? anchor.z() : player.getZ();
+        double burstY = anchor != null ? anchor.y() + 0.17 : player.getY() + 0.35;
+        float explosionPower = explosionPowerForSigil(sigilRadius);
+        level.explode(player, blastX, blastY, blastZ, explosionPower, Explosion.BlockInteraction.NONE);
+        soulExplosionBurst(level, blastX, burstY, blastZ, explosionPower);
 
         CompoundTag data = player.getPersistentData();
         int duration = Math.round(40.0f + 160.0f * clamped);

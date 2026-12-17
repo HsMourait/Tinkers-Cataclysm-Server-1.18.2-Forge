@@ -14,28 +14,33 @@ import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
+import javax.annotation.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Owns the Cataclysm Flame Strike sigil shown while Unburned Soul is charging. The entity is kept in Cataclysm's
- * waiting state (so its built-in damage never fires), while this manager emits the requested 3-damage pulse every 10
- * ticks through the same indirect-magic damage source and Blazing Brand stacking the boss sigil uses. Keeping it in
- * the waiting state also avoids the dense active-state flame particle veil that washed out the sigil from low views.
+ * Owns the Cataclysm Flame Strike sigil manifested at 1.5 seconds of Unburned Soul charge. The entity is kept in
+ * Cataclysm's waiting state (so its built-in damage never fires), never changes position after spawning, and grows
+ * only in radius. This manager emits a 3-damage pulse every 10 ticks; each successful pulse has a 15% chance to add
+ * one Blazing Brand stack. Waiting state also avoids the dense active-state particles that washed out low views.
  */
 @Mod.EventBusSubscriber(modid = TinkersCataclysm.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SoulSigilManager {
     public static final String SIGIL_TAG = "tinkers_cataclysm:unburned_soul_charge_sigil";
     public static final int DAMAGE_INTERVAL_TICKS = 10;
     public static final float DAMAGE_PER_PULSE = 3.0f;
+    public static final float BRAND_CHANCE = 0.15f;
     public static final int BRAND_DURATION_TICKS = 200;
     public static final int BRAND_MAX_STACKS = 5;
     public static final float SIGIL_Y_OFFSET = 0.18f;
     private static final Map<UUID, ActiveSigil> CHARGES = new HashMap<>();
 
     private SoulSigilManager() {}
+
+    /** Immutable release snapshot; the visual entity may already be discarded when this is used. */
+    public record SigilAnchor(double x, double y, double z, float radius) {}
 
     private static final class ActiveSigil {
         final Flame_Strike_Entity entity;
@@ -49,7 +54,7 @@ public final class SoulSigilManager {
         }
     }
 
-    /** Creates the real boss-looking sigil if necessary and keeps it under the charging player while it grows. */
+    /** Creates the real boss-looking sigil at the player's current position and thereafter only grows its radius. */
     public static void updateCharge(ServerPlayer player, float radius, int elapsedTicks) {
         ServerLevel level = player.getLevel();
         ActiveSigil active = CHARGES.get(player.getUUID());
@@ -70,16 +75,11 @@ public final class SoulSigilManager {
                 return;
             }
         } else {
-            sigilPose(active.entity, player.getX(), player.getY() + SIGIL_Y_OFFSET, player.getZ());
             if (Math.abs(active.radius - radius) > 0.001f) {
                 active.entity.setRadius(radius);
                 active.radius = radius;
             }
         }
-    }
-
-    private static void sigilPose(Flame_Strike_Entity sigil, double x, double y, double z) {
-        if (sigil.getX() != x || sigil.getY() != y || sigil.getZ() != z) sigil.setPos(x, y, z);
     }
 
     /** The sigil's own damage is disabled; this timer is the only periodic damage path of the charge effect. */
@@ -89,9 +89,16 @@ public final class SoulSigilManager {
         DamageSource source = DamageSource.indirectMagic(active.entity, player);
         for (LivingEntity target : targets) {
             if (target.hurt(source, DAMAGE_PER_PULSE)) {
-                CataclysmCompat.addBrandStack(target, BRAND_DURATION_TICKS, BRAND_MAX_STACKS);
+                if (brandRollSucceeds(target.getRandom().nextFloat())) {
+                    CataclysmCompat.addBrandStack(target, BRAND_DURATION_TICKS, BRAND_MAX_STACKS);
+                }
             }
         }
+    }
+
+    /** A per-damaged-target roll; 15% of successful sigil pulses add one Blazing Brand stack. */
+    public static boolean brandRollSucceeds(float roll) {
+        return roll < BRAND_CHANCE;
     }
 
     /** Removes the charge sigil when releasing, cancelling, dying or leaving. */
@@ -100,7 +107,17 @@ public final class SoulSigilManager {
         if (active != null) active.entity.discard();
     }
 
-    /** Called every server player tick: keeps the visual anchored if needed and emits the fixed 0.5s damage pulse. */
+    /** Takes a release snapshot of the fixed sigil and removes its visual entity. */
+    @Nullable
+    public static SigilAnchor removeCharge(UUID playerId) {
+        ActiveSigil active = CHARGES.remove(playerId);
+        if (active == null) return null;
+        SigilAnchor anchor = new SigilAnchor(active.entity.getX(), active.entity.getY(), active.entity.getZ(), active.radius);
+        active.entity.discard();
+        return anchor;
+    }
+
+    /** Called every server player tick: emits the fixed 0.5s damage pulse at the stationary sigil. */
     public static void tickPlayer(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
         ActiveSigil active = CHARGES.get(player.getUUID());
