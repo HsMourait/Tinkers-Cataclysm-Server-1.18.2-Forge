@@ -1,6 +1,7 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.modifiers.LavaWalkerModifier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -33,15 +34,24 @@ import net.minecraftforge.registries.ForgeRegistries;
  * world, just as they do with Cataclysm's boots.
  */
 public final class LavaWalkerManager {
-    /** Same radius as Cataclysm 1.18.2: {@code Math.min(16, 2 + 2)}. */
-    public static final int TRANSFORM_RADIUS = 4;
-    public static final int MELT_DELAY_MIN = 60;
-    public static final int MELT_DELAY_MAX = 120;
     public static final ResourceLocation MELTING_NETHERRACK_ID = new ResourceLocation("cataclysm", "melting_netherrack");
 
     private static boolean warnedMissingBlock;
 
     private LavaWalkerManager() {}
+
+    /** Current conversion radius in blocks (config-backed; Cataclysm 1.18.2 uses 4). */
+    public static int transformRadius() {
+        return TCConfig.LAVA_WALKER_TRANSFORM_RADIUS.get();
+    }
+
+    public static int meltDelayMinTicks() {
+        return Math.min(TCConfig.LAVA_WALKER_MELT_DELAY_MIN_TICKS.get(), TCConfig.LAVA_WALKER_MELT_DELAY_MAX_TICKS.get());
+    }
+
+    public static int meltDelayMaxTicks() {
+        return Math.max(TCConfig.LAVA_WALKER_MELT_DELAY_MIN_TICKS.get(), TCConfig.LAVA_WALKER_MELT_DELAY_MAX_TICKS.get());
+    }
 
     /**
      * Called at the end of each player tick. Mirrors Cataclysm 1.18.2's server-side event: the wearer must actually be
@@ -63,11 +73,12 @@ public final class LavaWalkerManager {
         int centerZ = player.getBlockZ();
         Vec3 centerPos = new Vec3(player.getX(), player.getY(), player.getZ());
         int feetY = centerY - 1;
-        for (int dx = -TRANSFORM_RADIUS; dx <= TRANSFORM_RADIUS; dx++) {
-            for (int dz = -TRANSFORM_RADIUS; dz <= TRANSFORM_RADIUS; dz++) {
+        int radius = transformRadius();
+        for (int dx = -radius; dx <= radius; dx++) {
+            for (int dz = -radius; dz <= radius; dz++) {
                 BlockPos pos = new BlockPos(centerX + dx, feetY, centerZ + dz);
                 // Same circular test Cataclysm uses: block centre within 4 blocks of the player position.
-                if (!pos.closerToCenterThan(centerPos, TRANSFORM_RADIUS)) continue;
+                if (!pos.closerToCenterThan(centerPos, radius)) continue;
                 // The melting netherrack has to be placed into the feet-block layer and must not replace anything above.
                 if (!level.getBlockState(pos.above()).isAir()) continue;
                 BlockState state = level.getBlockState(pos);
@@ -77,7 +88,7 @@ public final class LavaWalkerManager {
                 if (!level.isUnobstructed(shelf, pos, CollisionContext.empty())) continue;
                 if (ForgeEventFactory.onBlockPlace(player, BlockSnapshot.create(level.dimension(), level, pos), Direction.UP)) continue;
                 level.setBlockAndUpdate(pos, shelf);
-                level.scheduleTick(pos, melting, Mth.nextInt(level.random, MELT_DELAY_MIN, MELT_DELAY_MAX));
+                level.scheduleTick(pos, melting, Mth.nextInt(level.random, meltDelayMinTicks(), meltDelayMaxTicks()));
             }
         }
     }

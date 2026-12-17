@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import net.minecraft.resources.ResourceLocation;
@@ -23,14 +24,12 @@ import javax.annotation.Nullable;
 /** 炽魂: critical melee hits and fully drawn bow hits add one Blazing Brand stack for 15 seconds (max 5). */
 public class BlazingSoulModifier extends CataclysmDerivedModifier implements MeleeHitModifierHook, ProjectileLaunchModifierHook, ProjectileHitModifierHook {
     private static final ResourceLocation FULL_DRAW = TinkersCataclysm.id("blazing_soul_full_draw");
-    private static final int BRAND_TICKS = 15 * 20;
-    private static final int MAX_STACKS = 5;
 
     @Override
     public void afterMeleeHit(IToolStackView tool, ModifierEntry modifier, ToolAttackContext context, float damageDealt) {
         LivingEntity target = context.getLivingTarget();
         if (context.isCritical() && target != null) {
-            CataclysmCompat.addBrandStack(target, BRAND_TICKS, MAX_STACKS);
+            CataclysmCompat.addBrandStack(target, TCConfig.BLAZING_SOUL_BRAND_TICKS.get(), TCConfig.BLAZING_SOUL_MAX_STACKS.get());
         }
     }
 
@@ -45,7 +44,7 @@ public class BlazingSoulModifier extends CataclysmDerivedModifier implements Mel
     @Override
     public boolean onProjectileHitEntity(ModifierNBT modifiers, NamespacedNBT persistentData, ModifierEntry modifier, Projectile projectile, EntityHitResult hit, @Nullable LivingEntity attacker, @Nullable LivingEntity target) {
         if (target != null && persistentData.getBoolean(FULL_DRAW)) {
-            CataclysmCompat.addBrandStack(target, BRAND_TICKS, MAX_STACKS);
+            CataclysmCompat.addBrandStack(target, TCConfig.BLAZING_SOUL_BRAND_TICKS.get(), TCConfig.BLAZING_SOUL_MAX_STACKS.get());
         }
         return false;
     }

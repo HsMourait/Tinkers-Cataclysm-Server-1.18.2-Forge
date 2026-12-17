@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import net.minecraft.core.particles.BlockParticleOption;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -27,9 +28,10 @@ import java.util.List;
 
 /** 灵锻: right-clicking a block performs the Infernal Forge's earthquake with an expanded radius and its 80-tick cooldown. */
 public class SoulForgingModifier extends CataclysmDerivedModifier implements BlockInteractionModifierHook {
-    private static final int COOLDOWN_TICKS = 80;
-    /** Stage-one functional value; kept named so step-two balance can tune it independently of damage. */
-    public static final double EFFECT_RADIUS = 6.0;
+    /** Current effect radius in blocks (config-backed, exposed for hooks and the self-test). */
+    public static double effectRadius() {
+        return TCConfig.SOUL_FORGING_EFFECT_RADIUS.get();
+    }
 
     @Override
     public InteractionResult afterBlockUse(IToolStackView tool, ModifierEntry modifier, UseOnContext context, InteractionSource source) {
@@ -42,25 +44,26 @@ public class SoulForgingModifier extends CataclysmDerivedModifier implements Blo
         if (!context.getLevel().isClientSide) {
             earthquake(player, context.getLevel());
         }
-        player.getCooldowns().addCooldown(stack.getItem(), COOLDOWN_TICKS);
+        player.getCooldowns().addCooldown(stack.getItem(), TCConfig.SOUL_FORGING_COOLDOWN_TICKS.get());
         player.swing(context.getHand());
         return InteractionResult.SUCCESS;
     }
 
     private static void earthquake(Player player, Level world) {
         if (!(world instanceof ServerLevel server)) return;
-        boolean berserk = player.getHealth() <= player.getMaxHealth() * 0.5f;
-        float damage = (float)player.getAttributeValue(Attributes.ATTACK_DAMAGE);
+        boolean berserk = player.getHealth() <= player.getMaxHealth() * TCConfig.SOUL_FORGING_HEALTH_THRESHOLD.get();
+        float damage = (float)player.getAttributeValue(Attributes.ATTACK_DAMAGE) * TCConfig.SOUL_FORGING_DAMAGE_MULTIPLIER.get().floatValue();
 
         server.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 1.5f, 1.0f / (player.getRandom().nextFloat() * 0.4f + 0.8f));
-        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(EFFECT_RADIUS),
+        double radius = effectRadius();
+        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(radius),
                 entity -> entity instanceof LivingEntity living && living.isAlive() && !player.isAlliedTo(living));
         for (Entity target : targets) {
             target.hurt(DamageSource.playerAttack(player), damage);
             // Exact Infernal Forge quake knock-up: horizontal velocity is cleared and Y velocity is doubled.
-            target.setDeltaMovement(0.0, target.getDeltaMovement().y * 2.0, 0.0);
+            target.setDeltaMovement(0.0, target.getDeltaMovement().y * TCConfig.SOUL_FORGING_KNOCKUP_MULTIPLIER.get(), 0.0);
             if (berserk) {
-                target.setSecondsOnFire(5);
+                target.setSecondsOnFire(TCConfig.SOUL_FORGING_FIRE_SECONDS.get());
             }
         }
 
@@ -68,9 +71,9 @@ public class SoulForgingModifier extends CataclysmDerivedModifier implements Blo
         int ringPoints = 80;
         for (int i = 0; i < ringPoints; i++) {
             double angle = (i / (double)ringPoints) * Math.PI * 2.0;
-            double x = player.getX() + EFFECT_RADIUS * Math.cos(angle);
+            double x = player.getX() + radius * Math.cos(angle);
             double y = player.getY() + 0.15;
-            double z = player.getZ() + EFFECT_RADIUS * Math.sin(angle);
+            double z = player.getZ() + radius * Math.sin(angle);
             server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, below), x, y, z, 1, 0.15, 0.15, 0.15, 0.0);
             if (berserk) {
                 server.sendParticles(ParticleTypes.FLAME, x, y, z, 1, 0.15, 0.15, 0.15, 0.0);

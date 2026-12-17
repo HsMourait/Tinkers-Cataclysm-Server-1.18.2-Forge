@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
@@ -14,8 +15,6 @@ import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 /** 火环: attackers are set on fire; 20% of hits add one Blazing Brand stack. */
 public class FireRingModifier extends CataclysmDerivedModifier implements DamageTakenModifierHook {
-    private static final float BRAND_CHANCE = 0.20f;
-
     @Override
     public void onDamageTaken(IToolStackView tool, ModifierEntry modifier, EquipmentContext context, EquipmentSlot slotType, DamageSource source, float amount, boolean isDirectDamage) {
         if (slotType != EquipmentSlot.LEGS) return;
@@ -24,10 +23,10 @@ public class FireRingModifier extends CataclysmDerivedModifier implements Damage
         Entity sourceEntity = source.getEntity();
         if (!(sourceEntity instanceof LivingEntity attacker) || attacker == wearer || !attacker.isAlive()) return;
         if (!attacker.isOnFire()) {
-            attacker.setSecondsOnFire(5);
+            attacker.setSecondsOnFire(TCConfig.FIRE_RING_FIRE_SECONDS.get());
         }
-        if (wearer.getRandom().nextFloat() < BRAND_CHANCE) {
-            CataclysmCompat.addBrandStack(attacker, 15 * 20, 5);
+        if (wearer.getRandom().nextFloat() < TCConfig.FIRE_RING_BRAND_CHANCE.get()) {
+            CataclysmCompat.addBrandStack(attacker, TCConfig.FIRE_RING_BRAND_TICKS.get(), TCConfig.FIRE_RING_BRAND_MAX_STACKS.get());
         }
     }
 

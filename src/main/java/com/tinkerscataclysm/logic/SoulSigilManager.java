@@ -1,6 +1,7 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
@@ -29,15 +30,16 @@ import java.util.UUID;
 @Mod.EventBusSubscriber(modid = TinkersCataclysm.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SoulSigilManager {
     public static final String SIGIL_TAG = "tinkers_cataclysm:unburned_soul_charge_sigil";
-    public static final int DAMAGE_INTERVAL_TICKS = 10;
-    public static final float DAMAGE_PER_PULSE = 3.0f;
-    public static final float BRAND_CHANCE = 0.15f;
-    public static final int BRAND_DURATION_TICKS = 200;
-    public static final int BRAND_MAX_STACKS = 5;
-    public static final float SIGIL_Y_OFFSET = 0.18f;
     private static final Map<UUID, ActiveSigil> CHARGES = new HashMap<>();
 
     private SoulSigilManager() {}
+
+    public static int damageIntervalTicks() { return TCConfig.UNBURNED_SOUL_DAMAGE_INTERVAL_TICKS.get(); }
+    public static float damagePerPulse() { return TCConfig.UNBURNED_SOUL_DAMAGE_PER_PULSE.get().floatValue(); }
+    public static float brandChance() { return TCConfig.UNBURNED_SOUL_BRAND_CHANCE.get().floatValue(); }
+    public static int brandDurationTicks() { return TCConfig.UNBURNED_SOUL_BRAND_TICKS.get(); }
+    public static int brandMaxStacks() { return TCConfig.UNBURNED_SOUL_BRAND_MAX_STACKS.get(); }
+    public static float sigilYOffset() { return TCConfig.UNBURNED_SOUL_SIGIL_Y_OFFSET.get().floatValue(); }
 
     /** Immutable release snapshot; the visual entity may already be discarded when this is used. */
     public record SigilAnchor(double x, double y, double z, float radius) {}
@@ -65,9 +67,9 @@ public final class SoulSigilManager {
         }
         if (active == null) {
             // duration=0, waitTime=Integer.MAX_VALUE: real Flame Strike renderer, permanently in waiting state.
-            Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, player.getX(), player.getY() + SIGIL_Y_OFFSET, player.getZ(), player.getYRot(), 0, Integer.MAX_VALUE, 0, radius, true, player);
+            Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, player.getX(), player.getY() + sigilYOffset(), player.getZ(), player.getYRot(), 0, Integer.MAX_VALUE, 0, radius, true, player);
             sigil.addTag(SIGIL_TAG);
-            int waitForFirstPulse = Math.max(0, DAMAGE_INTERVAL_TICKS - elapsedTicks);
+            int waitForFirstPulse = Math.max(0, damageIntervalTicks() - elapsedTicks);
             active = new ActiveSigil(sigil, radius, player.tickCount + waitForFirstPulse);
             CHARGES.put(player.getUUID(), active);
             if (!level.addFreshEntity(sigil)) {
@@ -88,9 +90,9 @@ public final class SoulSigilManager {
                 entity -> entity.isAlive() && entity != player && !entity.isSpectator() && !player.isAlliedTo(entity));
         DamageSource source = DamageSource.indirectMagic(active.entity, player);
         for (LivingEntity target : targets) {
-            if (target.hurt(source, DAMAGE_PER_PULSE)) {
+            if (target.hurt(source, damagePerPulse())) {
                 if (brandRollSucceeds(target.getRandom().nextFloat())) {
-                    CataclysmCompat.addBrandStack(target, BRAND_DURATION_TICKS, BRAND_MAX_STACKS);
+                    CataclysmCompat.addBrandStack(target, brandDurationTicks(), brandMaxStacks());
                 }
             }
         }
@@ -98,7 +100,7 @@ public final class SoulSigilManager {
 
     /** A per-damaged-target roll; 15% of successful sigil pulses add one Blazing Brand stack. */
     public static boolean brandRollSucceeds(float roll) {
-        return roll < BRAND_CHANCE;
+        return roll < brandChance();
     }
 
     /** Removes the charge sigil when releasing, cancelling, dying or leaving. */
@@ -134,7 +136,7 @@ public final class SoulSigilManager {
             return;
         }
         if (serverPlayer.tickCount >= active.nextDamageTick) {
-            active.nextDamageTick = serverPlayer.tickCount + DAMAGE_INTERVAL_TICKS;
+            active.nextDamageTick = serverPlayer.tickCount + damageIntervalTicks();
             damagePulse(serverPlayer, active);
         }
     }

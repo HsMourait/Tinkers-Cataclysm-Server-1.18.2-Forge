@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Rarity;
 import net.minecraft.world.item.Tiers;
@@ -28,15 +29,15 @@ public class CataclysmModifier extends SingleLevelModifier {
         // Effects of tconstruct:netherite, using the same native modules as its data definition.
         hookBuilder.addModule(new RarityModule(Rarity.RARE));
         hookBuilder.addModule(new VolatileFlagModule(INDESTRUCTIBLE));
-        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.DURABILITY).flat(0.20f));
-        hookBuilder.addModule(StatBoostModule.add(ToolStats.ARMOR_TOUGHNESS).flat(1.0f));
-        hookBuilder.addModule(StatBoostModule.add(ToolStats.KNOCKBACK_RESISTANCE).flat(0.05f));
-        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.ATTACK_DAMAGE).flat(0.20f));
-        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.MINING_SPEED).flat(0.25f));
+        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.DURABILITY).flat(TCConfig.CATACLYSM_DURABILITY_MULTIPLIER.get().floatValue()));
+        hookBuilder.addModule(StatBoostModule.add(ToolStats.ARMOR_TOUGHNESS).flat(TCConfig.CATACLYSM_ARMOR_TOUGHNESS_ADD.get().floatValue()));
+        hookBuilder.addModule(StatBoostModule.add(ToolStats.KNOCKBACK_RESISTANCE).flat(TCConfig.CATACLYSM_KNOCKBACK_RESISTANCE_ADD.get().floatValue()));
+        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.ATTACK_DAMAGE).flat(TCConfig.CATACLYSM_ATTACK_DAMAGE_MULTIPLIER.get().floatValue()));
+        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.MINING_SPEED).flat(TCConfig.CATACLYSM_MINING_SPEED_MULTIPLIER.get().floatValue()));
         hookBuilder.addModule(SetStatModule.set(ToolStats.HARVEST_TIER).value(Tiers.NETHERITE));
-        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.VELOCITY).flat(0.10f));
+        hookBuilder.addModule(StatBoostModule.multiplyBase(ToolStats.VELOCITY).flat(TCConfig.CATACLYSM_VELOCITY_MULTIPLIER.get().floatValue()));
         // Effects of tconstruct:unbreakable, again using Tinkers' own modules rather than deriving that trait.
         hookBuilder.addModule(new DurabilityBarColorModule(0xFFFFFF));
-        hookBuilder.addModule(ReduceToolDamageModule.builder().flat(1.0f));
+        hookBuilder.addModule(ReduceToolDamageModule.builder().flat(TCConfig.CATACLYSM_DAMAGE_REDUCTION.get().floatValue()));
     }
 }

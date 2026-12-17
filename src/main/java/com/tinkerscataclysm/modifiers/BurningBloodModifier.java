@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.server.level.ServerLevel;
@@ -46,7 +47,7 @@ public class BurningBloodModifier extends CataclysmDerivedModifier implements Me
         int level = CataclysmCompat.brandLevel(target);
         if (level <= 0) return;
         float before = attacker.getHealth();
-        attacker.heal(5.0f * level);
+        attacker.heal((float)(TCConfig.BURNING_BLOOD_HEAL_PER_BRAND_LEVEL.get() * level));
         if (attacker.getHealth() > before && attacker.level instanceof ServerLevel server) {
             server.sendParticles(ParticleTypes.HEART, attacker.getX(), attacker.getY() + attacker.getBbHeight() * 0.7, attacker.getZ(), 3, 0.25, 0.25, 0.25, 0.0);
         }

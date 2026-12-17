@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -14,7 +15,6 @@ import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 /** 熔岩明视（服务端版）: attacks brand the target on a 10 second cooldown. The client-only lava fog effect is intentionally omitted. */
 public class LavaSightModifier extends CataclysmDerivedModifier implements DamageDealtModifierHook {
     private static final String COOLDOWN_UNTIL = "tinkers_cataclysm:lava_sight_cooldown_until";
-    private static final long COOLDOWN_TICKS = 10L * 20L;
 
     @Override
     public void onDamageDealt(IToolStackView tool, ModifierEntry modifier, EquipmentContext context, EquipmentSlot slotType, LivingEntity target, DamageSource source, float amount, boolean isDirectDamage) {
@@ -22,8 +22,8 @@ public class LavaSightModifier extends CataclysmDerivedModifier implements Damag
         LivingEntity wearer = context.getEntity();
         long now = wearer.level.getGameTime();
         if (wearer.getPersistentData().getLong(COOLDOWN_UNTIL) > now) return;
-        if (CataclysmCompat.addBrandStack(target, 15 * 20, 5)) {
-            wearer.getPersistentData().putLong(COOLDOWN_UNTIL, now + COOLDOWN_TICKS);
+        if (CataclysmCompat.addBrandStack(target, TCConfig.LAVA_SIGHT_BRAND_TICKS.get(), TCConfig.LAVA_SIGHT_BRAND_MAX_STACKS.get())) {
+            wearer.getPersistentData().putLong(COOLDOWN_UNTIL, now + TCConfig.LAVA_SIGHT_COOLDOWN_TICKS.get());
         }
     }
 

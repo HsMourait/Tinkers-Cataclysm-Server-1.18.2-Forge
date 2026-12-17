@@ -2,6 +2,7 @@ package com.tinkerscataclysm.test;
 
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.compat.CataclysmCompat;
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.events.CombatEvents;
 import com.tinkerscataclysm.logic.LavaWalkerManager;
 import com.tinkerscataclysm.modifiers.*;
@@ -485,7 +486,9 @@ public final class SelfTests {
             check(CataclysmCompat.brandLevel(zombie) == 2, "expected brand level 2");
             ToolAttackContext context = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, zombie, zombie, false, 1.0f, false);
             new BurningBloodModifier().afterMeleeHit(null, null, context, 1.0f);
-            check(Math.abs(fake.getHealth() - 15.0f) < 0.001f, "expected 5 + 5*2 = 15 health, got " + fake.getHealth());
+            float healPerStack = TCConfig.BURNING_BLOOD_HEAL_PER_BRAND_LEVEL.get().floatValue();
+            float expectedHealth = Math.min(fake.getMaxHealth(), 5.0f + 2.0f * healPerStack);
+            check(Math.abs(fake.getHealth() - expectedHealth) < 0.001f, "expected 5 + 2*heal = " + expectedHealth + " health, got " + fake.getHealth());
         } finally { zombie.discard(); resetPlayer(fake); }
     }
 
@@ -493,23 +496,29 @@ public final class SelfTests {
         resetPlayer(fake);
         ItemStack sword = makeTool(TinkerTools.sword.get(), Modifiers.MANIA_ID);
         fake.setItemSlot(EquipmentSlot.MAINHAND, sword);
-        fake.setHealth(fake.getMaxHealth() * 0.60f);
+        double lowThreshold = TCConfig.MANIA_LOW_HEALTH_THRESHOLD.get();
+        double midThreshold = TCConfig.MANIA_MID_HEALTH_THRESHOLD.get();
+        int lowBonus = TCConfig.MANIA_LOW_HEALTH_BONUS.get();
+        int midBonus = TCConfig.MANIA_MID_HEALTH_BONUS.get();
+        check(lowThreshold > 0.0 && midThreshold > lowThreshold && midThreshold <= 1.0, "invalid Mania thresholds: low=" + lowThreshold + ", mid=" + midThreshold);
+        float midHealth = (float)(fake.getMaxHealth() * ((lowThreshold + midThreshold) / 2.0));
+        fake.setHealth(midHealth);
         ManiaManager.tick(fake);
         MobEffectInstance strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
-        check(strength != null && strength.getAmplifier() == 0, "60% health, no base Strength: expected amplifier 0, got " + strength);
-        fake.setHealth(fake.getMaxHealth() * 0.30f);
+        check(strength != null && strength.getAmplifier() == midBonus - 1, "mid health band: expected amplifier " + (midBonus - 1) + ", got " + strength);
+        fake.setHealth((float)(fake.getMaxHealth() * lowThreshold * 0.5));
         ManiaManager.tick(fake);
         strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
-        check(strength != null && strength.getAmplifier() == 1, "30% health: expected amplifier 1, got " + strength);
+        check(strength != null && strength.getAmplifier() == lowBonus - 1, "low health band: expected amplifier " + (lowBonus - 1) + ", got " + strength);
         fake.setHealth(fake.getMaxHealth());
         ManiaManager.tick(fake);
         check(fake.getEffect(MobEffects.DAMAGE_BOOST) == null, "effect should be removed at full health when there was no base");
 
         fake.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1000, 0));
-        fake.setHealth(fake.getMaxHealth() * 0.60f);
+        fake.setHealth(midHealth);
         ManiaManager.tick(fake);
         strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
-        check(strength != null && strength.getAmplifier() == 1, "natural Strength I + Mania should be amplifier 1");
+        check(strength != null && strength.getAmplifier() == midBonus, "natural Strength I + Mania should be amplifier " + midBonus + ", got " + strength);
         fake.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
         ManiaManager.tick(fake);
         strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
@@ -522,16 +531,20 @@ public final class SelfTests {
         fake.setItemSlot(EquipmentSlot.HEAD, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
         fake.setItemSlot(EquipmentSlot.CHEST, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
         fake.setItemSlot(EquipmentSlot.LEGS, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
-        check(MoltenFlameModifier.getTotalLevel(fake) == 3, "total Molten Flame level should be 3, got " + MoltenFlameModifier.getTotalLevel(fake));
+        int totalLevel = MoltenFlameModifier.getTotalLevel(fake);
+        check(totalLevel == 3, "total Molten Flame level should be 3, got " + totalLevel);
+        int window = Math.max(1, totalLevel * TCConfig.MOLTEN_FLAME_WINDOW_TICKS_PER_LEVEL.get());
+        int remaining = Math.max(1, Math.round(window * 0.6f));
         long now = level.getGameTime();
         CompoundTag data = fake.getPersistentData();
-        data.putLong(CombatEvents.MOLTEN_FLAME_UNTIL, now + 18L);
-        data.putInt(CombatEvents.MOLTEN_FLAME_DURATION, 30);
+        data.putLong(CombatEvents.MOLTEN_FLAME_UNTIL, now + remaining);
+        data.putInt(CombatEvents.MOLTEN_FLAME_DURATION, window);
         LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
         MinecraftForge.EVENT_BUS.post(event);
-        check(Math.abs(event.getAmount() - 8.0f) < 0.001f, "20 damage with 18/30 ticks remaining should become 8, got " + event.getAmount());
-        check(data.getInt(CombatEvents.MOLTEN_FLAME_DURATION) == 30, "window should reset to 10*3=30 ticks");
-        check(data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) == now + 30L, "window end should be now+30, got " + (data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) - now));
+        float expected = 20.0f * (1.0f - remaining / (float)window);
+        check(Math.abs(event.getAmount() - expected) < 0.001f, "20 damage with " + remaining + "/" + window + " ticks remaining should become " + expected + ", got " + event.getAmount());
+        check(data.getInt(CombatEvents.MOLTEN_FLAME_DURATION) == window, "window should reset to " + window + " ticks");
+        check(data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) == now + window, "window end should be now+" + window + ", got " + (data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) - now));
         resetPlayer(fake);
     }
 
@@ -558,23 +571,28 @@ public final class SelfTests {
             FireRingModifier modifier = new FireRingModifier();
             ModifierEntry entry = new ModifierEntry(Modifiers.FIRE_RING_ID, 1);
             EquipmentContext context = new EquipmentContext(fake);
+            float brandChance = TCConfig.FIRE_RING_BRAND_CHANCE.get().floatValue();
+            int fireSeconds = TCConfig.FIRE_RING_FIRE_SECONDS.get();
+            int attempts = brandChance <= 0.0f || brandChance >= 1.0f ? 1
+                    : Math.min(5000, (int)Math.ceil(Math.log(1.0E-6) / Math.log(1.0 - brandChance)));
             boolean branded = false;
-            for (int i = 0; i < 60; i++) {
+            for (int i = 0; i < attempts; i++) {
                 attacker.setRemainingFireTicks(0);
                 modifier.onDamageTaken(null, entry, context, EquipmentSlot.LEGS, new EntityDamageSource("mob", attacker), 1.0f, true);
-                if (i == 0) check(attacker.getRemainingFireTicks() > 0, "attacker was not ignited");
+                if (i == 0 && fireSeconds > 0) check(attacker.getRemainingFireTicks() > 0, "attacker was not ignited");
                 if (CataclysmCompat.brandLevel(attacker) > 0) branded = true;
             }
-            check(branded, "60 trigger attempts never rolled the 20% brand chance");
+            if (brandChance > 0.0f) check(branded, attempts + " trigger attempts never rolled the configured brand chance " + brandChance);
         } finally { attacker.discard(); resetPlayer(fake); }
     }
 
     private static void testVoidErosion() {
         VoidErosionModifier modifier = new VoidErosionModifier();
+        float bonus = VoidErosionModifier.bonusPerLevel();
         float three = modifier.getMeleeDamage(null, new ModifierEntry(Modifiers.VOID_EROSION_ID, 3), null, 10.0f, 10.0f);
         float five = modifier.getMeleeDamage(null, new ModifierEntry(Modifiers.VOID_EROSION_ID, 5), null, 10.0f, 10.0f);
-        check(Math.abs(three - 10.9f) < 0.001f, "level 3 should add 0.9: " + three);
-        check(Math.abs(five - 11.5f) < 0.001f, "level 5 should add 1.5: " + five);
+        check(Math.abs(three - 10.0f * (1.0f + 3.0f * bonus)) < 0.001f, "level 3 should add 3*bonus: " + three);
+        check(Math.abs(five - 10.0f * (1.0f + 5.0f * bonus)) < 0.001f, "level 5 should add 5*bonus: " + five);
     }
 
     private static Flame_Strike_Entity findChargeSigil(ServerLevel level, FakePlayer fake) {
@@ -591,7 +609,7 @@ public final class SelfTests {
     private static void advanceHeldCharge(FakePlayer fake, ItemStack stack, int startTick, int targetTick) {
         while (fake.tickCount < targetTick) {
             fake.tickCount++;
-            if ((fake.tickCount - startTick) % UnburnedSoulModifier.HOLD_REQUEST_INTERVAL_TICKS == 0) {
+            if ((fake.tickCount - startTick) % UnburnedSoulModifier.holdRequestIntervalTicks() == 0) {
                 InteractionResultHolder<ItemStack> request = stack.use(fake.level, fake, InteractionHand.MAIN_HAND);
                 check(request.getResult().consumesAction() && UnburnedSoulModifier.isCharging(fake),
                         "hold request at tick " + fake.tickCount + " restarted or lost the charge");
@@ -602,19 +620,33 @@ public final class SelfTests {
 
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
         resetPlayer(fake);
-        check(SoulFlameEffects.MIN_CHARGE_TICKS == 30, "minimum charge must be 1.5 seconds (30 ticks)");
-        check(Math.abs(SoulFlameEffects.chargeRatio(30) - 0.15f) < 0.0001f, "30 ticks should map to ratio 0.15");
-        check(Math.abs(SoulFlameEffects.chargeRatio(100) - 0.5f) < 0.0001f, "100 ticks should map to ratio 0.5");
-        check(SoulFlameEffects.chargeRatio(200) == 1.0f && SoulFlameEffects.chargeRatio(2000) == 1.0f, "power should cap at 1.0");
-        check(SoulFlameEffects.chargeSigilRadius(0.0f) == SoulFlameEffects.CHARGE_SIGIL_MIN_RADIUS, "minimum charge sigil radius differs");
-        check(SoulFlameEffects.chargeSigilRadius(1.0f) == SoulFlameEffects.CHARGE_SIGIL_MAX_RADIUS, "maximum charge sigil radius differs");
-        float minimumSigilRadius = SoulFlameEffects.chargeSigilRadius(SoulFlameEffects.chargeRatio(SoulFlameEffects.MIN_CHARGE_TICKS));
+        int minCharge = SoulFlameEffects.minChargeTicks();
+        int maxCharge = SoulFlameEffects.maxChargeTicks();
+        check(minCharge > 0 && maxCharge >= minCharge, "invalid charge bounds: min=" + minCharge + ", max=" + maxCharge);
+        float minPower = SoulFlameEffects.minPower();
+        check(Math.abs(SoulFlameEffects.chargeRatio(minCharge) - minPower) < 0.0001f, "minimum charge should map to the configured minimum power");
+        check(Math.abs(SoulFlameEffects.chargeRatio((minCharge + maxCharge) / 2) - ((minCharge + maxCharge) / 2f / maxCharge)) < 0.0001f, "mid charge should map linearly");
+        check(SoulFlameEffects.chargeRatio(maxCharge) == 1.0f && SoulFlameEffects.chargeRatio(maxCharge * 10) == 1.0f, "power should cap at 1.0");
+        check(SoulFlameEffects.chargeSigilRadius(0.0f) == SoulFlameEffects.sigilMinRadius(), "minimum charge sigil radius differs");
+        check(SoulFlameEffects.chargeSigilRadius(1.0f) == SoulFlameEffects.sigilMaxRadius(), "maximum charge sigil radius differs");
+        float minimumSigilRadius = SoulFlameEffects.chargeSigilRadius(SoulFlameEffects.chargeRatio(minCharge));
         float maximumSigilRadius = SoulFlameEffects.chargeSigilRadius(1.0f);
-        check(Math.abs(SoulFlameEffects.explosionRadiusForSigil(minimumSigilRadius) - minimumSigilRadius * 1.5f) < 0.0001f, "minimum release blast is not 1.5x the sigil radius");
-        check(Math.abs(SoulFlameEffects.explosionPowerForSigil(maximumSigilRadius) * SoulFlameEffects.NATIVE_EXPLOSION_RADIUS_PER_POWER - maximumSigilRadius * 1.5f) < 0.0001f, "maximum native release blast is not 1.5x the sigil radius");
-        check(SoulSigilManager.DAMAGE_INTERVAL_TICKS == 10 && Math.abs(SoulSigilManager.DAMAGE_PER_PULSE - 3.0f) < 0.0001f, "charge pulse must be 3 damage every 10 ticks (0.5s)");
-        check(Math.abs(SoulSigilManager.BRAND_CHANCE - 0.15f) < 0.00001f, "sigil Blazing Brand chance must be 15%");
-        check(SoulSigilManager.brandRollSucceeds(0.0f) && SoulSigilManager.brandRollSucceeds(0.1499f) && !SoulSigilManager.brandRollSucceeds(0.15f) && !SoulSigilManager.brandRollSucceeds(0.9999f), "Blazing Brand roll boundary is not 15%");
+        float explosionMultiplier = SoulFlameEffects.explosionRadiusMultiplier();
+        check(Math.abs(SoulFlameEffects.explosionRadiusForSigil(minimumSigilRadius) - minimumSigilRadius * explosionMultiplier) < 0.0001f, "minimum release blast is not the configured multiple of the sigil radius");
+        check(Math.abs(SoulFlameEffects.explosionPowerForSigil(maximumSigilRadius) * SoulFlameEffects.NATIVE_EXPLOSION_RADIUS_PER_POWER - maximumSigilRadius * explosionMultiplier) < 0.0001f, "maximum native release blast is not the configured multiple of the sigil radius");
+        check(SoulSigilManager.damageIntervalTicks() > 0 && SoulSigilManager.damagePerPulse() > 0.0f, "charge pulse interval/damage must be positive");
+        float sigilBrandChance = SoulSigilManager.brandChance();
+        check(sigilBrandChance > 0.0f && sigilBrandChance <= 1.0f, "sigil Blazing Brand chance must be in (0, 1]");
+        check(SoulSigilManager.brandRollSucceeds(0.0f) && !SoulSigilManager.brandRollSucceeds(sigilBrandChance), "Blazing Brand roll boundary must be the configured chance");
+        if (sigilBrandChance < 1.0f) check(!SoulSigilManager.brandRollSucceeds(0.9999f), "Blazing Brand roll near 1.0 must fail below the configured chance");
+        check(sigilBrandChance <= 0.0001f || SoulSigilManager.brandRollSucceeds(sigilBrandChance - 0.0001f), "Blazing Brand roll just below the configured chance must succeed");
+        // Scaled test power: 30% of full charge (60 held ticks at the default 200-tick max charge), clamped to the range.
+        int powerTick = Math.max(minCharge, Math.min(maxCharge, Math.round(0.3f * maxCharge)));
+        float powerRatio = SoulFlameEffects.chargeRatio(powerTick);
+        float sigilRadiusAtPower = SoulFlameEffects.chargeSigilRadius(powerRatio);
+        float blastRadiusAtPower = SoulFlameEffects.explosionRadiusForSigil(sigilRadiusAtPower);
+        float chargeDamageMultiplier = TCConfig.UNBURNED_SOUL_CHARGE_DAMAGE_MULTIPLIER.get().floatValue();
+        double chargeKnockback = UnburnedSoulModifier.chargeKnockbackResistance();
 
         // Regression for a dedicated server with an unmodified Tinkers client: vanilla discards its predicted item
         // use because the client lacks this mod's duration hook and therefore never sends RELEASE_USE_ITEM.
@@ -638,20 +670,21 @@ public final class SelfTests {
         check(pollTool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) == 1 && pollTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "real Unburned Soul tool lacks its own or the derived Cataclysm entry");
         check(ModifierUtil.getActiveModifier(pollTool) == null && !pollTool.getPersistentData().getBoolean(TinkersCataclysm.id("unburned_soul_charging")), "new charge must not depend on Tinkers' active marker or the old tool flag");
         int firstStart = fake.tickCount;
-        advanceHeldCharge(fake, pollStack, firstStart, firstStart + 20);
+        int earlyHold = Math.max(1, minCharge / 2);
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + earlyHold);
         check(UnburnedSoulModifier.isCharging(fake) && fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "repeated hold requests restarted or lost the rooted charge");
-        check(!SoulSigilManager.hasCharge(fake.getUUID()), "a repeated request at tick 20 created the sigil too early");
-        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.MIN_CHARGE_TICKS - 1);
+        check(!SoulSigilManager.hasCharge(fake.getUUID()), "a repeated request at tick " + earlyHold + " created the sigil too early");
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.minChargeTicks() - 1);
         check(UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "sigil existed before the original press had been held for 1.5 seconds");
-        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.MIN_CHARGE_TICKS);
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.minChargeTicks());
         check(UnburnedSoulModifier.isCharging(fake) && SoulSigilManager.hasCharge(fake.getUUID()), "repeated hold requests prevented the sigil at the original 1.5-second mark");
-        int lastHeldRequest = firstStart + SoulFlameEffects.MIN_CHARGE_TICKS;
-        for (int t = lastHeldRequest + 1; t <= lastHeldRequest + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+        int lastHeldRequest = firstStart + SoulFlameEffects.minChargeTicks();
+        for (int t = lastHeldRequest + 1; t <= lastHeldRequest + UnburnedSoulModifier.holdTimeoutTicks(); t++) {
             fake.tickCount = t;
             UnburnedSoulModifier.tickCharging(fake);
             check(UnburnedSoulModifier.isCharging(fake), "charge ended before missing requests exceeded one polling timeout at tick " + t);
         }
-        fake.tickCount = lastHeldRequest + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+        fake.tickCount = lastHeldRequest + UnburnedSoulModifier.holdTimeoutTicks() + 1;
         UnburnedSoulModifier.tickCharging(fake);
         check(!UnburnedSoulModifier.isCharging(fake), "stopping use requests did not release the charge at the hold timeout");
         check(!fake.isUsingItem(), "test must still cover the client-without-mod path with no vanilla using state");
@@ -669,7 +702,7 @@ public final class SelfTests {
         fake.setItemSlot(EquipmentSlot.MAINHAND, cancelStack);
         int cancelStart = fake.tickCount;
         check(cancelStack.use(level, fake, InteractionHand.MAIN_HAND).getResult().consumesAction() && UnburnedSoulModifier.isCharging(fake), "hotbar-switch charge test could not start charging");
-        fake.tickCount = cancelStart + 12;
+        fake.tickCount = cancelStart + Math.max(1, minCharge - 2);
         fake.setItemSlot(EquipmentSlot.MAINHAND, makeStableTool(TinkerTools.sword.get(), Modifiers.VOID_EROSION_ID));
         UnburnedSoulModifier.tickCharging(fake);
         check(!UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "switching away from the charging tool left an active charge or sigil");
@@ -691,12 +724,13 @@ public final class SelfTests {
         ToolStack tool = ToolStack.from(sword);
         UnburnedSoulModifier modifier = new UnburnedSoulModifier();
         ModifierEntry entry = new ModifierEntry(Modifiers.UNBURNED_SOUL_ID, 1);
-        Zombie insideSigil = spawnTarget(level, spawn.getX() + 1.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        // Targets are placed relative to the configured sigil radius at the scaled test power: inside the sigil,
+        // outside the sigil but inside the 1.5x release blast, and beyond the blast.
+        double playerX = spawn.getX() + 0.5;
+        Zombie insideSigil = spawnTarget(level, playerX + sigilRadiusAtPower * 0.53, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         if (insideSigil.getAttribute(Attributes.ARMOR) != null) insideSigil.getAttribute(Attributes.ARMOR).setBaseValue(0.0);
-        // At ratio 0.3 the sigil radius is 1.89: this target is outside the sigil (and the old 2.25-block blast)
-        // but inside the new 2.835-block native blast. outsideBlast is beyond 1.5x the sigil radius.
-        Zombie outsideSigil = spawnTarget(level, spawn.getX() + 2.8, spawn.getY() + 1.0, spawn.getZ() + 0.5);
-        Zombie outsideBlast = spawnTarget(level, spawn.getX() + 3.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outsideSigil = spawnTarget(level, playerX + sigilRadiusAtPower * 1.22, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outsideBlast = spawnTarget(level, playerX + blastRadiusAtPower * 1.06, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         Zombie critTarget = null;
         Ignis_Fireball_Entity fireball = null;
         Zombie lostTarget = null;
@@ -707,10 +741,10 @@ public final class SelfTests {
             check(!fake.isUsingItem(), "main charge test must run with the client-discarded vanilla using state");
             check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root did not start immediately when charging began");
-            check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "charging did not add temporary knockback resistance");
+            check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.chargeKnockbackResistance())) < 1.0E-8, "charging did not add temporary knockback resistance");
             LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
             MinecraftForge.EVENT_BUS.post(event);
-            check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10 immediately, got " + event.getAmount());
+            check(Math.abs(event.getAmount() - 20.0f * chargeDamageMultiplier) < 0.001f, "charging damage multiplier differs: expected " + (20.0f * chargeDamageMultiplier) + ", got " + event.getAmount());
 
             // A horizontal root, not a position freeze: jumping/falling remains vertical and smooth, while horizontal
             // drift is pulled back to the anchor and horizontal velocity is cleared. Rotation stays client-owned.
@@ -725,19 +759,19 @@ public final class SelfTests {
             fake.setDeltaMovement(Vec3.ZERO);
 
             // 1.4 seconds: still charging and rooted, but no sigil or periodic pulse exists yet.
-            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS - 1);
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.minChargeTicks() - 1);
             check(!SoulSigilManager.hasCharge(fake.getUUID()), "sigil manager created a charge before 1.5 seconds");
             check(findChargeSigil(level, fake) == null, "visual sigil appeared before 1.5 seconds");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root did not persist through the wait for sigil appearance");
 
             // Exactly 1.5 seconds: the real Cataclysm sigil appears at the anchored position.
-            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS);
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.minChargeTicks());
             check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm flame sigil at 1.5 seconds");
             Flame_Strike_Entity sigil = findChargeSigil(level, fake);
             check(sigil != null && sigil.isSoul() && sigil.isWaiting(), "charge effect is not the real blue waiting Flame Strike sigil");
             check(sigil.getDuration() == 0 && sigil.getWaitTime() == Integer.MAX_VALUE, "charge sigil must stay in waiting state so only the custom pulse damages");
             check(Math.abs(sigil.getRadius() - minimumSigilRadius) < 0.01f, "1.5-second sigil has the wrong initial radius: " + sigil.getRadius());
-            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "charge sigil did not appear at the anchored position");
+            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.sigilYOffset())) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "charge sigil did not appear at the anchored position");
 
             long brandSeed = 0L;
             long noBrandSeed = 0L;
@@ -745,7 +779,7 @@ public final class SelfTests {
             boolean foundNoBrand = false;
             for (int i = 0; i < 1000 && !(foundBrand && foundNoBrand); i++) {
                 long seed = 0x9E3779B97F4A7C15L * (i + 1);
-                if (new Random(seed).nextFloat() < SoulSigilManager.BRAND_CHANCE) {
+                if (new Random(seed).nextFloat() < SoulSigilManager.brandChance()) {
                     brandSeed = seed;
                     foundBrand = true;
                 } else {
@@ -762,26 +796,26 @@ public final class SelfTests {
             insideSigil.invulnerableTime = 0;
             insideSigil.getRandom().setSeed(brandSeed);
             SoulSigilManager.tickPlayer(fake);
-            check(Math.abs(insideSigil.getHealth() - (insideBefore - 3.0f)) < 0.001f, "first charge pulse should deal exactly 3 damage, drop=" + (insideBefore - insideSigil.getHealth()));
+            check(Math.abs(insideSigil.getHealth() - (insideBefore - SoulSigilManager.damagePerPulse())) < 0.001f, "first charge pulse should deal exactly 3 damage, drop=" + (insideBefore - insideSigil.getHealth()));
             check(outsideSigil.getHealth() == outsideBefore && outsideBlast.getHealth() == beyondBefore, "charge damage used the wrong stationary footprint");
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "a successful 15% brand roll did not add its first Blazing Brand stack");
             float afterFirstPulse = insideSigil.getHealth();
-            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS + SoulSigilManager.DAMAGE_INTERVAL_TICKS - 1);
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.minChargeTicks() + SoulSigilManager.damageIntervalTicks() - 1);
             insideSigil.invulnerableTime = 0;
             SoulSigilManager.tickPlayer(fake);
             check(insideSigil.getHealth() == afterFirstPulse, "charge damage repeated before the 0.5-second interval elapsed");
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "brand changed on a tick without a damage pulse");
-            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS + SoulSigilManager.DAMAGE_INTERVAL_TICKS);
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.minChargeTicks() + SoulSigilManager.damageIntervalTicks());
             insideSigil.invulnerableTime = 0;
             insideSigil.getRandom().setSeed(noBrandSeed);
             SoulSigilManager.tickPlayer(fake);
-            check(Math.abs(insideSigil.getHealth() - (afterFirstPulse - 3.0f)) < 0.001f, "second 0.5-second pulse should deal exactly 3 damage, drop=" + (afterFirstPulse - insideSigil.getHealth()));
+            check(Math.abs(insideSigil.getHealth() - (afterFirstPulse - SoulSigilManager.damagePerPulse())) < 0.001f, "second 0.5-second pulse should deal exactly 3 damage, drop=" + (afterFirstPulse - insideSigil.getHealth()));
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "a failed 15% brand roll still added a Blazing Brand stack");
 
-            // Grow to 60 ticks (power 0.3), then try to jump 7 blocks away. The horizontal root must pull X/Z back,
+            // Grow to the scaled test power tier, then try to jump 7 blocks away. The horizontal root must pull X/Z back,
             // keep vertical displacement/velocity, preserve look angles and keep the sigil at its fixed anchor.
-            advanceHeldCharge(fake, sword, startTick, startTick + 60);
-            check(Math.abs(sigil.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + sigil.getRadius());
+            advanceHeldCharge(fake, sword, startTick, startTick + powerTick);
+            check(Math.abs(sigil.getRadius() - sigilRadiusAtPower) < 0.01f, "charge sigil radius does not scale with charge: " + sigil.getRadius());
             double displacedX = anchorX + 7.0;
             double displacedY = anchorY + 0.6;
             double displacedZ = anchorZ - 1.25;
@@ -792,27 +826,27 @@ public final class SelfTests {
             check(Math.abs(fake.getY() - displacedY) < 1.0E-8, "server root froze vertical displacement after the sigil appeared");
             check(Math.abs(fake.getDeltaMovement().x) < 1.0E-8 && Math.abs(fake.getDeltaMovement().z) < 1.0E-8 && Math.abs(fake.getDeltaMovement().y - 0.3) < 1.0E-8, "server root cleared vertical velocity or left horizontal drift after the sigil appeared");
             check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "server root changed the displaced player's look rotation");
-            check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8 && Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "root modifiers did not persist on the anchored player");
-            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "sigil moved instead of staying at the manifestation anchor");
+            check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8 && Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.chargeKnockbackResistance())) < 1.0E-8, "root modifiers did not persist on the anchored player");
+            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.sigilYOffset())) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "sigil moved instead of staying at the manifestation anchor");
 
             // A pulse still lands around the fixed sigil footprint.
             float displacedPulseBefore = insideSigil.getHealth();
             insideSigil.invulnerableTime = 0;
             insideSigil.getRandom().setSeed(noBrandSeed);
             SoulSigilManager.tickPlayer(fake);
-            check(Math.abs(insideSigil.getHealth() - (displacedPulseBefore - 3.0f)) < 0.001f, "the stationary sigil stopped damaging its own footprint while the player was rooted");
+            check(Math.abs(insideSigil.getHealth() - (displacedPulseBefore - SoulSigilManager.damagePerPulse())) < 0.001f, "the stationary sigil stopped damaging its own footprint while the player was rooted");
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "rooted pulse changed brand without a successful roll");
 
             float blastBefore = outsideSigil.getHealth();
             float beyondBlastBefore = outsideBlast.getHealth();
             float fakeBefore = fake.getHealth();
             // The client sent no RELEASE_USE_ITEM. Stop heartbeats and let the server detect release by timeout.
-            for (int t = startTick + 61; t <= startTick + 60 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+            for (int t = startTick + powerTick + 1; t <= startTick + powerTick + UnburnedSoulModifier.holdTimeoutTicks(); t++) {
                 fake.tickCount = t;
                 UnburnedSoulModifier.tickCharging(fake);
                 check(UnburnedSoulModifier.isCharging(fake), "release arrived before the full hold timeout at tick " + t);
             }
-            fake.tickCount = startTick + 60 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+            fake.tickCount = startTick + powerTick + UnburnedSoulModifier.holdTimeoutTicks() + 1;
             UnburnedSoulModifier.tickCharging(fake);
             check(!UnburnedSoulModifier.isCharging(fake), "server-detected release did not clear the charging state");
             check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "server-detected release did not restore the player's movement speed");
@@ -825,7 +859,7 @@ public final class SelfTests {
             check(fake.getHealth() == fakeBefore, "native release explosion damaged its player source");
             check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "empowered critical window not started");
             float power = fake.getPersistentData().getFloat(UnburnedSoulModifier.EMPOWERED_POWER);
-            check(Math.abs(power - 0.3f) < 0.001f, "60 observed hold ticks should store power 0.3, got " + power);
+            check(Math.abs(power - powerRatio) < 0.001f, "" + powerTick + " observed hold ticks should store power " + powerRatio + ", got " + power);
 
             fake.moveTo(anchorX, anchorY, anchorZ, 0.0f, 0.0f);
             fake.setDeltaMovement(Vec3.ZERO);
@@ -837,23 +871,23 @@ public final class SelfTests {
             check(fireball != null, "empowered critical did not summon Cataclysm's blue soul Ignis fireball");
             check(fireball.isSoul(), "summoned Ignis fireball is not using the blue soul texture variant");
             double holdOriginX = anchorX;
-            double holdOriginY = anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD;
+            double holdOriginY = anchorY + fake.getBbHeight() + SoulFlameEffects.fireballAboveHead();
             double holdOriginZ = anchorZ;
             check(Math.abs(fireball.getY() - holdOriginY) < 0.001, "soul fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
             check(Math.abs(fireball.getX() - holdOriginX) < 0.001 && Math.abs(fireball.getZ() - holdOriginZ) < 0.001, "soul fireball did not spawn above the player");
-            check(!fireball.getFired() && Math.abs(fireball.getDeltaMovement().x) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().z) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().y - SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK) < 1.0E-8, "soul fireball must start unarmed with only a slight upward drift");
-            check(SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS == 10 && SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS == 9, "fireball must wait 10 ticks and rise during its first 9 ticks");
-            for (int i = 1; i < SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS; i++) {
+            check(!fireball.getFired() && Math.abs(fireball.getDeltaMovement().x) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().z) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().y - SoulFlameEffects.fireballHoldRisePerTick()) < 1.0E-8, "soul fireball must start unarmed with only a slight upward drift");
+            check(SoulFlameEffects.fireballLaunchDelayTicks() >= 2 && SoulFlameEffects.fireballHoldRiseTicks() == SoulFlameEffects.fireballLaunchDelayTicks() - 1, "fireball must rise during launch delay - 1 ticks");
+            for (int i = 1; i < SoulFlameEffects.fireballLaunchDelayTicks(); i++) {
                 // Mirror ServerLevel.tickNonPassenger: tickCount is incremented before Entity.tick.
                 fireball.tickCount++;
                 fireball.tick();
                 SoulFlameEffects.tickDelayedFireballs(level);
                 check(fireball.isAlive() && !fireball.getFired(), "soul fireball launched before 0.5 seconds at tick " + i);
                 check(Math.abs(fireball.getX() - holdOriginX) < 1.0E-8 && Math.abs(fireball.getZ() - holdOriginZ) < 1.0E-8, "soul fireball drifted sideways during its launch delay at tick " + i);
-                if (i <= SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS) {
-                    double expectedY = holdOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK;
+                if (i <= SoulFlameEffects.fireballHoldRiseTicks()) {
+                    double expectedY = holdOriginY + i * SoulFlameEffects.fireballHoldRisePerTick();
                     check(Math.abs(fireball.getY() - expectedY) < 1.0E-6, "soul fireball did not rise slightly on hold tick " + i + ": y=" + fireball.getY() + ", expected=" + expectedY);
-                    check(Math.abs(fireball.getDeltaMovement().y - (i < SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS ? SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK : 0.0)) < 1.0E-8, "soul fireball vertical drift did not stop after 9 hold ticks");
+                    check(Math.abs(fireball.getDeltaMovement().y - (i < SoulFlameEffects.fireballHoldRiseTicks() ? SoulFlameEffects.fireballHoldRisePerTick() : 0.0)) < 1.0E-8, "soul fireball vertical drift did not stop after 9 hold ticks");
                 }
             }
             check(critTarget.getHealth() == critBefore, "target was hit while the soul fireball was still suspended");
@@ -877,24 +911,25 @@ public final class SelfTests {
             persistedFireball = findSoulFireball(level, fake);
             check(persistedFireball != null && persistedFireball != fireball, "second empowered critical did not summon a separate blue fireball");
             double persistedOriginY = persistedFireball.getY();
-            for (int i = 1; i <= 4; i++) {
+            int persistedEarly = Math.max(1, Math.min(4, SoulFlameEffects.fireballLaunchDelayTicks() - 2));
+            for (int i = 1; i <= persistedEarly; i++) {
                 persistedFireball.tickCount++;
                 persistedFireball.tick();
                 SoulFlameEffects.tickDelayedFireballs(level);
                 check(persistedFireball.isAlive() && !persistedFireball.getFired(), "persisting fireball launched early at tick " + i);
-                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK)) < 1.0E-6, "persisting fireball lost its gradual rise at tick " + i);
+                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.fireballHoldRisePerTick())) < 1.0E-6, "persisting fireball lost its gradual rise at tick " + i);
             }
             SoulFlameEffects.clearDelayedFireballTracking();
             check(persistedFireball.isAlive(), "server-stop bookkeeping clearing canceled a waiting fireball");
             SoulFlameEffects.restoreDelayedFireball(persistedFireball);
-            check(persistedFireball.tickCount == 4, "reloaded fireball did not restore its save progress: " + persistedFireball.tickCount);
+            check(persistedFireball.tickCount == persistedEarly, "reloaded fireball did not restore its save progress: " + persistedFireball.tickCount);
             lostTarget.discard();
-            for (int i = 5; i < SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS; i++) {
+            for (int i = persistedEarly + 1; i < SoulFlameEffects.fireballLaunchDelayTicks(); i++) {
                 persistedFireball.tickCount++;
                 persistedFireball.tick();
                 SoulFlameEffects.tickDelayedFireballs(level);
                 check(persistedFireball.isAlive() && !persistedFireball.getFired(), "reloaded fireball launched early or was canceled at tick " + i);
-                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK)) < 1.0E-6, "reloaded fireball lost its gradual rise at tick " + i);
+                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.fireballHoldRisePerTick())) < 1.0E-6, "reloaded fireball lost its gradual rise at tick " + i);
             }
             persistedFireball.tickCount++;
             persistedFireball.tick();
@@ -912,21 +947,22 @@ public final class SelfTests {
             InteractionResult shortUse = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(shortUse.consumesAction() && UnburnedSoulModifier.isCharging(fake), "short-charge cooldown test could not start charging");
             int shortStart = fake.tickCount;
-            for (int t = shortStart + 1; t <= shortStart + 25; t++) {
+            int shortHold = Math.max(1, minCharge - 5);
+            for (int t = shortStart + 1; t <= shortStart + shortHold; t++) {
                 fake.tickCount = t;
-                if ((t - shortStart) % UnburnedSoulModifier.HOLD_REQUEST_INTERVAL_TICKS == 0) {
+                if ((t - shortStart) % UnburnedSoulModifier.holdRequestIntervalTicks() == 0) {
                     InteractionResult refresh = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
                     check(refresh.consumesAction() && UnburnedSoulModifier.isCharging(fake), "short-charge heartbeat restarted the charge");
                 }
                 UnburnedSoulModifier.tickCharging(fake);
             }
-            check(UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "a 25-tick hold left the wrong charge state");
-            for (int t = shortStart + 26; t <= shortStart + 25 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+            check(UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "a " + shortHold + "-tick hold left the wrong charge state");
+            for (int t = shortStart + shortHold + 1; t <= shortStart + shortHold + UnburnedSoulModifier.holdTimeoutTicks(); t++) {
                 fake.tickCount = t;
                 UnburnedSoulModifier.tickCharging(fake);
                 check(UnburnedSoulModifier.isCharging(fake), "short charge ended before its hold timeout at tick " + t);
             }
-            fake.tickCount = shortStart + 25 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+            fake.tickCount = shortStart + shortHold + UnburnedSoulModifier.holdTimeoutTicks() + 1;
             UnburnedSoulModifier.tickCharging(fake);
             check(!UnburnedSoulModifier.isCharging(fake), "short charge was not cleared by the hold timeout");
             check(fake.getCooldowns().isOnCooldown(sword.getItem()), "even a short released charge must apply the 10-second cooldown");
@@ -1006,7 +1042,7 @@ public final class SelfTests {
         check(melting != null, "Cataclysm's melting_netherrack block is not registered; 1.18.2-style Lava Walker cannot work");
         BlockState meltingState = melting.defaultBlockState();
 
-        int radius = LavaWalkerManager.TRANSFORM_RADIUS;
+        int radius = LavaWalkerManager.transformRadius();
         BlockPos center = new BlockPos(spawn.getX() + 30, 0, spawn.getZ() + 30);
         // Build the temporary pool high in the air so terrain and wandering mobs cannot affect the conversion set.
         int floorY = 200;
@@ -1146,11 +1182,13 @@ public final class SelfTests {
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
         ItemStack toolStack = makeTool(TinkerTools.pickaxe.get(), Modifiers.SOUL_FORGING_ID);
         fake.setItemSlot(EquipmentSlot.MAINHAND, toolStack);
-        Zombie close = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
-        Zombie expanded = spawnTarget(level, spawn.getX() + 5.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
-        Zombie outside = spawnTarget(level, spawn.getX() + 8.0, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        double radius = SoulForgingModifier.effectRadius();
+        double baseX = spawn.getX() + 0.5;
+        Zombie close = spawnTarget(level, baseX + Math.min(2.0, radius * 0.4), spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie expanded = spawnTarget(level, baseX + Math.max(0.5, radius - 1.0), spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outside = spawnTarget(level, baseX + radius + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         try {
-            check(SoulForgingModifier.EFFECT_RADIUS > 4.0, "Soul Forging radius was not expanded beyond the original quake");
+            check(radius > 0.0, "Soul Forging effect radius must be positive");
             float closeBefore = close.getHealth();
             float expandedBefore = expanded.getHealth();
             float outsideBefore = outside.getHealth();
@@ -1161,9 +1199,9 @@ public final class SelfTests {
             InteractionResult result = modifier.afterBlockUse(ToolStack.from(toolStack), entry, context, InteractionSource.RIGHT_CLICK);
             check(result.consumesAction(), "Soul Forging block interaction did not consume");
             check(close.getHealth() < closeBefore || !close.isAlive(), "Soul Forging quake did not hurt close target");
-            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Soul Forging expanded radius did not reach a target beyond the old 4 blocks");
-            check(outside.getHealth() == outsideBefore, "Soul Forging expanded past its intended radius: outside target was hurt");
-            check(fake.getCooldowns().isOnCooldown(toolStack.getItem()), "Soul Forging 80-tick cooldown missing");
+            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Soul Forging radius did not reach a target near its configured edge");
+            check(outside.getHealth() == outsideBefore, "Soul Forging reached past its configured radius: outside target was hurt");
+            check(fake.getCooldowns().isOnCooldown(toolStack.getItem()), "Soul Forging cooldown missing");
         } finally { close.discard(); expanded.discard(); outside.discard(); resetPlayer(fake); }
     }
 
@@ -1173,12 +1211,14 @@ public final class SelfTests {
         fake.setHealth(4.0f);
         ItemStack helmet = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.HELMET).asItem(), Modifiers.MONSTROUS_ID);
         fake.setItemSlot(EquipmentSlot.HEAD, helmet);
-        Zombie close = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
-        Zombie expanded = spawnTarget(level, spawn.getX() + 5.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
-        Zombie outside = spawnTarget(level, spawn.getX() + 8.0, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        double radius = MonstrousModifier.effectRadius();
+        double baseX = spawn.getX() + 0.5;
+        Zombie close = spawnTarget(level, baseX + Math.min(2.0, radius * 0.4), spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie expanded = spawnTarget(level, baseX + Math.max(0.5, radius - 1.0), spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outside = spawnTarget(level, baseX + radius + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         try {
-            check(MonstrousModifier.EXPLOSION_POWER < 1.5f, "Monstrous explosion power was not reduced from the helm baseline");
-            check(MonstrousModifier.EFFECT_RADIUS > 4.0, "Monstrous effect radius was not expanded beyond the helm baseline");
+            check(MonstrousModifier.explosionPower() >= 0.0f, "Monstrous explosion power must not be negative");
+            check(radius > 0.0, "Monstrous effect radius must be positive");
             float closeBefore = close.getHealth();
             float expandedBefore = expanded.getHealth();
             float outsideBefore = outside.getHealth();
@@ -1186,8 +1226,8 @@ public final class SelfTests {
             ModifierEntry entry = new ModifierEntry(Modifiers.MONSTROUS_ID, 1);
             modifier.onInventoryTick(ToolStack.from(helmet), entry, level, fake, 3, false, true, helmet);
             check(close.getHealth() < closeBefore || !close.isAlive(), "Monstrous blast did not hurt close target");
-            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Monstrous expanded radius did not reach a target beyond the old 4 blocks");
-            check(outside.getHealth() == outsideBefore, "Monstrous expanded past its intended radius: outside target was hurt");
+            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Monstrous radius did not reach a target near its configured edge");
+            check(outside.getHealth() == outsideBefore, "Monstrous reached past its configured radius: outside target was hurt");
             check(fake.hasEffect(CataclysmCompat.monstrous()), "Monstrous effect was not applied");
             check(fake.getPersistentData().getLong("tinkers_cataclysm:monstrous_cooldown_until") > level.getGameTime(), "Monstrous cooldown was not stored");
         } finally { close.discard(); expanded.discard(); outside.discard(); resetPlayer(fake); }

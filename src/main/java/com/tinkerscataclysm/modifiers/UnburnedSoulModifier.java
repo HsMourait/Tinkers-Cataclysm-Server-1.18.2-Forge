@@ -1,6 +1,7 @@
 package com.tinkerscataclysm.modifiers;
 
 import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
@@ -49,13 +50,6 @@ import java.util.UUID;
  * networking channel is required.</p>
  */
 public class UnburnedSoulModifier extends CataclysmDerivedModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
-    public static final int COOLDOWN_TICKS = 200;
-    /** Vanilla client retries startUseItem every five ticks while right-click is held and it is not locally using. */
-    public static final int HOLD_REQUEST_INTERVAL_TICKS = 5;
-    /** Release is recognised one tick after the last 5-tick heartbeat could have been on time. */
-    public static final int HOLD_TIMEOUT_TICKS = 5;
-    /** Effect ticks are only trusted just past the last observed request; the root stays until the full timeout. */
-    private static final int EFFECT_CONFIRM_SLACK_TICKS = 2;
     public static final String EMPOWERED_UNTIL = "tinkers_cataclysm:unburned_soul_until";
     public static final String EMPOWERED_POWER = "tinkers_cataclysm:unburned_soul_power";
     private static final ResourceLocation LEGACY_CHARGING = TinkersCataclysm.id("unburned_soul_charging");
@@ -65,11 +59,20 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
     private static final String ROOT_SPEED_NAME = "tinkers_cataclysm.unburned_soul.root";
     private static final UUID ROOT_KNOCKBACK_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000002");
     private static final String ROOT_KNOCKBACK_NAME = "tinkers_cataclysm.unburned_soul.knockback_resistance";
-    public static final double CHARGE_KNOCKBACK_RESISTANCE = 0.5;
     private static final EnumSet<ClientboundPlayerPositionPacket.RelativeArgument> PRESERVE_CLIENT_ROTATION_AND_VERTICAL =
             EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT,
                     ClientboundPlayerPositionPacket.RelativeArgument.Y);
     private static final Map<UUID, ActiveCharge> ACTIVE_CHARGES = new HashMap<>();
+
+    // Config-backed tuning values (see TCConfig / config/tinkers_cataclysm-common.toml).
+    public static int cooldownTicks() { return TCConfig.UNBURNED_SOUL_COOLDOWN_TICKS.get(); }
+    /** Vanilla client retries startUseItem every five ticks while right-click is held and it is not locally using. */
+    public static int holdRequestIntervalTicks() { return TCConfig.UNBURNED_SOUL_HOLD_REQUEST_INTERVAL_TICKS.get(); }
+    /** Release is recognised one tick after the last heartbeat could have been on time. */
+    public static int holdTimeoutTicks() { return TCConfig.UNBURNED_SOUL_HOLD_TIMEOUT_TICKS.get(); }
+    /** Effect ticks are only trusted just past the last observed request; the root stays until the full timeout. */
+    private static int confirmSlackTicks() { return TCConfig.UNBURNED_SOUL_CONFIRM_SLACK_TICKS.get(); }
+    public static double chargeKnockbackResistance() { return TCConfig.UNBURNED_SOUL_CHARGE_KNOCKBACK_RESISTANCE.get(); }
 
     private static final class ActiveCharge {
         final InteractionHand hand;
@@ -174,11 +177,11 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         player.getPersistentData().remove(LEGACY_ROOT_ACTIVE);
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null && speed.getModifier(ROOT_SPEED_UUID) == null) {
-            speed.addTransientModifier(new AttributeModifier(ROOT_SPEED_UUID, ROOT_SPEED_NAME, -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
+            speed.addTransientModifier(new AttributeModifier(ROOT_SPEED_UUID, ROOT_SPEED_NAME, TCConfig.UNBURNED_SOUL_CHARGE_SPEED_MULTIPLIER.get(), AttributeModifier.Operation.MULTIPLY_TOTAL));
         }
         AttributeInstance knockback = player.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
         if (knockback != null && knockback.getModifier(ROOT_KNOCKBACK_UUID) == null) {
-            knockback.addTransientModifier(new AttributeModifier(ROOT_KNOCKBACK_UUID, ROOT_KNOCKBACK_NAME, CHARGE_KNOCKBACK_RESISTANCE, AttributeModifier.Operation.ADDITION));
+            knockback.addTransientModifier(new AttributeModifier(ROOT_KNOCKBACK_UUID, ROOT_KNOCKBACK_NAME, chargeKnockbackResistance(), AttributeModifier.Operation.ADDITION));
         }
         Vec3 motion = player.getDeltaMovement();
         if (motion.x != 0.0 || motion.z != 0.0) {
@@ -215,7 +218,7 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
             finishCharge(serverPlayer, false);
             return;
         }
-        if (serverPlayer.tickCount - charge.lastRequestTick > HOLD_TIMEOUT_TICKS) {
+        if (serverPlayer.tickCount - charge.lastRequestTick > holdTimeoutTicks()) {
             // No hold heartbeat arrived for more than one complete polling interval: the button was released.
             finishCharge(serverPlayer, true);
             return;
@@ -224,7 +227,7 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         enforceHorizontalAnchor(serverPlayer, charge);
         if (!areEffectsConfirmed(serverPlayer)) return;
         int elapsed = Math.max(0, serverPlayer.tickCount - charge.startTick);
-        if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
+        if (elapsed < SoulFlameEffects.minChargeTicks()) return;
         SoulFlameEffects.updateChargeSigil(serverPlayer, SoulFlameEffects.chargeRatio(elapsed), elapsed);
     }
 
@@ -254,7 +257,7 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
      */
     public static boolean areEffectsConfirmed(Player player) {
         ActiveCharge charge = ACTIVE_CHARGES.get(player.getUUID());
-        return charge != null && player.tickCount <= charge.lastRequestTick + EFFECT_CONFIRM_SLACK_TICKS;
+        return charge != null && player.tickCount <= charge.lastRequestTick + confirmSlackTicks();
     }
 
     public static boolean isCharging(Player player) {
@@ -275,8 +278,8 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         if (released) {
             int elapsed = Math.max(0, charge.lastRequestTick - charge.startTick);
             SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(player.getUUID());
-            player.getCooldowns().addCooldown(charge.toolItem, COOLDOWN_TICKS);
-            if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
+            player.getCooldowns().addCooldown(charge.toolItem, cooldownTicks());
+            if (elapsed < SoulFlameEffects.minChargeTicks()) return;
             float ratio = SoulFlameEffects.chargeRatio(elapsed);
             if (anchor == null) {
                 anchor = new SoulSigilManager.SigilAnchor(charge.anchorX, charge.anchorY, charge.anchorZ,
@@ -285,7 +288,7 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
             SoulFlameEffects.releaseSoulFlame(player, ratio, anchor);
         } else {
             SoulSigilManager.clearCharge(player.getUUID());
-            player.getCooldowns().addCooldown(charge.toolItem, COOLDOWN_TICKS);
+            player.getCooldowns().addCooldown(charge.toolItem, cooldownTicks());
         }
     }
 

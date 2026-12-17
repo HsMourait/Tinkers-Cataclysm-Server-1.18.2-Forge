@@ -1,6 +1,7 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
+import com.tinkerscataclysm.config.TCConfig;
 import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
 import L_Ender.cataclysm.init.ModParticle;
 import net.minecraft.core.particles.ParticleTypes;
@@ -20,25 +21,30 @@ import java.util.UUID;
 
 /** Charge scaling and the native combat effects used by 未焚之魂. */
 public final class SoulFlameEffects {
-    /** No sigil or release effect before 1.5 seconds; the root and damage reduction still begin on use. */
-    public static final int MIN_CHARGE_TICKS = 30;
-    public static final int MAX_CHARGE_TICKS = 200;
-    public static final float CHARGE_SIGIL_MIN_RADIUS = 1.2f;
-    public static final float CHARGE_SIGIL_MAX_RADIUS = 3.5f;
     /** Native explosions affect entities out to twice the strength passed to {@code Level.explode}. */
     public static final float NATIVE_EXPLOSION_RADIUS_PER_POWER = 2.0f;
-    public static final float EXPLOSION_RADIUS_MULTIPLIER = 1.5f;
-    public static final float FIREBALL_MIN_SPEED = 0.9f;
-    public static final float FIREBALL_MAX_SPEED = 1.5f;
-    public static final float FIREBALL_ABOVE_HEAD = 2.0f;
-    public static final int FIREBALL_LAUNCH_DELAY_TICKS = 10;
-    public static final int FIREBALL_HOLD_RISE_TICKS = FIREBALL_LAUNCH_DELAY_TICKS - 1;
-    public static final double FIREBALL_HOLD_RISE_PER_TICK = 0.025;
     private static final String DELAYED_SHOT_TAG = "tinkers_cataclysm:delayed_soul_shot";
-    private static final float MIN_POWER = MIN_CHARGE_TICKS / (float)MAX_CHARGE_TICKS;
     private static final Map<UUID, DelayedFireball> DELAYED_FIREBALLS = new HashMap<>();
 
     private SoulFlameEffects() {}
+
+    // All balance numbers below are read from the Forge common config (TCConfig) on demand. Edit
+    // config/tinkers_cataclysm-common.toml and restart the server to retune the Unburned Soul.
+    public static int minChargeTicks() { return TCConfig.UNBURNED_SOUL_MIN_CHARGE_TICKS.get(); }
+    public static int maxChargeTicks() { return Math.max(1, TCConfig.UNBURNED_SOUL_MAX_CHARGE_TICKS.get()); }
+    public static float sigilMinRadius() { return TCConfig.UNBURNED_SOUL_SIGIL_MIN_RADIUS.get().floatValue(); }
+    public static float sigilMaxRadius() { return TCConfig.UNBURNED_SOUL_SIGIL_MAX_RADIUS.get().floatValue(); }
+    public static float explosionRadiusMultiplier() { return TCConfig.UNBURNED_SOUL_EXPLOSION_RADIUS_MULTIPLIER.get().floatValue(); }
+    public static float fireballMinSpeed() { return TCConfig.UNBURNED_SOUL_FIREBALL_MIN_SPEED.get().floatValue(); }
+    public static float fireballMaxSpeed() { return TCConfig.UNBURNED_SOUL_FIREBALL_MAX_SPEED.get().floatValue(); }
+    public static float fireballAboveHead() { return TCConfig.UNBURNED_SOUL_FIREBALL_ABOVE_HEAD.get().floatValue(); }
+    public static int fireballLaunchDelayTicks() { return Math.max(1, TCConfig.UNBURNED_SOUL_FIREBALL_LAUNCH_DELAY_TICKS.get()); }
+    public static int fireballHoldRiseTicks() { return Math.max(0, fireballLaunchDelayTicks() - 1); }
+    public static double fireballHoldRisePerTick() { return TCConfig.UNBURNED_SOUL_FIREBALL_HOLD_RISE_PER_TICK.get(); }
+    public static int empowermentBaseTicks() { return TCConfig.UNBURNED_SOUL_EMPOWERMENT_BASE_TICKS.get(); }
+    public static int empowermentTicksPerPower() { return TCConfig.UNBURNED_SOUL_EMPOWERMENT_TICKS_PER_POWER.get(); }
+    /** The smallest possible charge ratio (min_charge_ticks / max_charge_ticks), clamped into [0, 1]. */
+    public static float minPower() { return Mth.clamp(minChargeTicks() / (float)maxChargeTicks(), 0.0f, 1.0f); }
 
     private static final class DelayedFireball {
         final Ignis_Fireball_Entity fireball;
@@ -56,17 +62,17 @@ public final class SoulFlameEffects {
 
     /** Linear ramp from 0.15 at 1.5s to 1.0 at 10s, then clamped for unlimited overcharge. */
     public static float chargeRatio(int elapsedTicks) {
-        return Mth.clamp(elapsedTicks / (float)MAX_CHARGE_TICKS, MIN_POWER, 1.0f);
+        return Mth.clamp(elapsedTicks / (float)maxChargeTicks(), minPower(), 1.0f);
     }
 
     /** Growing footprint of the real boss sigil while the weapon is charged. */
     public static float chargeSigilRadius(float ratio) {
-        return Mth.lerp(Mth.clamp(ratio, 0.0f, 1.0f), CHARGE_SIGIL_MIN_RADIUS, CHARGE_SIGIL_MAX_RADIUS);
+        return Mth.lerp(Mth.clamp(ratio, 0.0f, 1.0f), sigilMinRadius(), sigilMaxRadius());
     }
 
     /** Effective entity reach of the native release explosion for a given visible sigil radius. */
     public static float explosionRadiusForSigil(float sigilRadius) {
-        return sigilRadius * EXPLOSION_RADIUS_MULTIPLIER;
+        return sigilRadius * explosionRadiusMultiplier();
     }
 
     /** Converts the requested blast radius into the strength argument consumed by vanilla's explosion formula. */
@@ -85,7 +91,7 @@ public final class SoulFlameEffects {
      * explosion path; the empowered critical-hit window starts at the same time.
      */
     public static void releaseSoulFlame(ServerPlayer player, float power, @Nullable SoulSigilManager.SigilAnchor anchor) {
-        float clamped = Mth.clamp(power, MIN_POWER, 1.0f);
+        float clamped = Mth.clamp(power, minPower(), 1.0f);
         ServerLevel level = (ServerLevel)player.level;
         float sigilRadius = anchor != null ? anchor.radius() : chargeSigilRadius(clamped);
         double blastX = anchor != null ? anchor.x() : player.getX();
@@ -97,7 +103,7 @@ public final class SoulFlameEffects {
         soulExplosionBurst(level, blastX, burstY, blastZ, explosionPower);
 
         CompoundTag data = player.getPersistentData();
-        int duration = Math.round(40.0f + 160.0f * clamped);
+        int duration = Math.round(empowermentBaseTicks() + empowermentTicksPerPower() * clamped);
         data.putLong(UnburnedSoulModifier.EMPOWERED_UNTIL, level.getGameTime() + duration);
         data.putFloat(UnburnedSoulModifier.EMPOWERED_POWER, clamped);
     }
@@ -132,7 +138,7 @@ public final class SoulFlameEffects {
             data.remove(UnburnedSoulModifier.EMPOWERED_POWER);
             return;
         }
-        spawnCriticalFireball(player, target, Mth.clamp(power, MIN_POWER, 1.0f));
+        spawnCriticalFireball(player, target, Mth.clamp(power, minPower(), 1.0f));
     }
 
     /**
@@ -141,11 +147,11 @@ public final class SoulFlameEffects {
      */
     private static void spawnCriticalFireball(ServerPlayer player, Entity target, float power) {
         ServerLevel level = (ServerLevel)player.level;
-        Vec3 origin = new Vec3(player.getX(), player.getY() + player.getBbHeight() + FIREBALL_ABOVE_HEAD, player.getZ());
+        Vec3 origin = new Vec3(player.getX(), player.getY() + player.getBbHeight() + fireballAboveHead(), player.getZ());
         Ignis_Fireball_Entity fireball = new Ignis_Fireball_Entity(level, player);
         fireball.setPos(origin.x, origin.y, origin.z);
         fireball.setSoul(true);
-        float speed = Mth.lerp(power, FIREBALL_MIN_SPEED, FIREBALL_MAX_SPEED);
+        float speed = Mth.lerp(power, fireballMinSpeed(), fireballMaxSpeed());
         Vec3 initialAim = targetCenter(target);
         CompoundTag delayed = new CompoundTag();
         delayed.putString("Target", target.getStringUUID());
@@ -156,8 +162,8 @@ public final class SoulFlameEffects {
         delayed.putInt("ElapsedTicks", 0);
         fireball.getPersistentData().put(DELAYED_SHOT_TAG, delayed);
         // Keep the native countdown from arming it before our scheduler launches it after exactly 10 entity ticks.
-        fireball.setUp(FIREBALL_LAUNCH_DELAY_TICKS + 1);
-        fireball.setDeltaMovement(0.0, FIREBALL_HOLD_RISE_PER_TICK, 0.0);
+        fireball.setUp(fireballLaunchDelayTicks() + 1);
+        fireball.setDeltaMovement(0.0, fireballHoldRisePerTick(), 0.0);
         if (level.addFreshEntity(fireball)) {
             DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, target.getUUID(), initialAim, speed));
         } else {
@@ -181,10 +187,10 @@ public final class SoulFlameEffects {
                 continue;
             }
             if (fireball.level != level) continue;
-            if (fireball.tickCount < FIREBALL_LAUNCH_DELAY_TICKS) {
+            if (fireball.tickCount < fireballLaunchDelayTicks()) {
                 Entity target = level.getEntity(pending.targetId);
                 if (target != null && target.isAlive()) pending.fallbackAim = targetCenter(target);
-                fireball.setDeltaMovement(0.0, fireball.tickCount < FIREBALL_HOLD_RISE_TICKS ? FIREBALL_HOLD_RISE_PER_TICK : 0.0, 0.0);
+                fireball.setDeltaMovement(0.0, fireball.tickCount < fireballHoldRiseTicks() ? fireballHoldRisePerTick() : 0.0, 0.0);
                 saveDelayedState(fireball, pending);
                 continue;
             }
@@ -230,10 +236,10 @@ public final class SoulFlameEffects {
             return;
         }
         Vec3 fallback = new Vec3(delayed.getDouble("AimX"), delayed.getDouble("AimY"), delayed.getDouble("AimZ"));
-        int elapsed = Math.max(0, Math.min(delayed.getInt("ElapsedTicks"), FIREBALL_LAUNCH_DELAY_TICKS));
+        int elapsed = Math.max(0, Math.min(delayed.getInt("ElapsedTicks"), fireballLaunchDelayTicks()));
         if (elapsed > fireball.tickCount) fireball.tickCount = elapsed;
-        if (elapsed < FIREBALL_LAUNCH_DELAY_TICKS) {
-            fireball.setDeltaMovement(0.0, elapsed < FIREBALL_HOLD_RISE_TICKS ? FIREBALL_HOLD_RISE_PER_TICK : 0.0, 0.0);
+        if (elapsed < fireballLaunchDelayTicks()) {
+            fireball.setDeltaMovement(0.0, elapsed < fireballHoldRiseTicks() ? fireballHoldRisePerTick() : 0.0, 0.0);
         }
         DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, targetId, fallback, delayed.getFloat("Speed")));
     }

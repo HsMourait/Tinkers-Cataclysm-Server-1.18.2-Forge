@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.logic;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.world.effect.MobEffectInstance;
 import net.minecraft.world.effect.MobEffects;
@@ -37,8 +38,8 @@ public final class ManiaManager {
         double max = player.getMaxHealth();
         if (max <= 0.0) return 0;
         double ratio = player.getHealth() / max;
-        if (ratio < 0.33) return 2;
-        if (ratio < 0.66) return 1;
+        if (ratio < TCConfig.MANIA_LOW_HEALTH_THRESHOLD.get()) return TCConfig.MANIA_LOW_HEALTH_BONUS.get();
+        if (ratio < TCConfig.MANIA_MID_HEALTH_THRESHOLD.get()) return TCConfig.MANIA_MID_HEALTH_BONUS.get();
         return 0;
     }
 

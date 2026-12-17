@@ -1,5 +1,6 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.EquipmentSlot;
@@ -39,7 +40,7 @@ public class LavaWalkerModifier extends CataclysmDerivedModifier implements Inve
         if (lavaHeight <= 0.0) return;
 
         Vec3 motion = player.getDeltaMovement();
-        if (lavaHeight <= 0.5) {
+        if (lavaHeight <= TCConfig.LAVA_WALKER_BUOYANCY_DEPTH.get()) {
             // Safety net for the moment the shelf is still forming or melting under the wearer. The real walking
             // surface is the melting netherrack that LavaWalkerManager places into the feet layer; we only stop a
             // downward slide into the fluid here. Positive vertical motion (jumping) is left untouched.
@@ -48,9 +49,9 @@ public class LavaWalkerModifier extends CataclysmDerivedModifier implements Inve
             }
             player.setOnGround(true);
             player.fallDistance = 0.0f;
-        } else if (motion.y < 0.08) {
+        } else if (motion.y < TCConfig.LAVA_WALKER_RISE_THRESHOLD.get()) {
             // If already submerged, gently rise back to the surface.
-            player.setDeltaMovement(motion.x, Math.min(0.16, motion.y + 0.08), motion.z);
+            player.setDeltaMovement(motion.x, Math.min(TCConfig.LAVA_WALKER_MAX_RISE_PER_TICK.get(), motion.y + TCConfig.LAVA_WALKER_RISE_STEP.get()), motion.z);
         }
     }
 

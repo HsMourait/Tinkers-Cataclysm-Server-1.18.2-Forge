@@ -1,6 +1,7 @@
 package com.tinkerscataclysm.events;
 
 import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.config.TCConfig;
 import com.tinkerscataclysm.logic.ManiaManager;
 import com.tinkerscataclysm.logic.LavaWalkerManager;
 import com.tinkerscataclysm.logic.SoulFlameEffects;
@@ -56,7 +57,7 @@ public final class CombatEvents {
         amount = applyMoltenFlame(entity, amount);
 
         if (entity instanceof Player player && UnburnedSoulModifier.isCharging(player)) {
-            amount *= 0.5f;
+            amount *= TCConfig.UNBURNED_SOUL_CHARGE_DAMAGE_MULTIPLIER.get().floatValue();
         }
         if (amount != event.getAmount()) {
             event.setAmount(amount);
@@ -78,7 +79,8 @@ public final class CombatEvents {
             result = amount * (1.0f - reduction);
         }
 
-        int duration = Math.min(Integer.MAX_VALUE, 10 * totalLevel);
+        long rawDuration = (long)TCConfig.MOLTEN_FLAME_WINDOW_TICKS_PER_LEVEL.get() * totalLevel;
+        int duration = (int)Math.min(Integer.MAX_VALUE, rawDuration);
         data.putLong(MOLTEN_FLAME_UNTIL, now + duration);
         data.putInt(MOLTEN_FLAME_DURATION, duration);
         return result;

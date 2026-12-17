@@ -1,4 +1,4 @@
-# Tinkers' Cataclysm — Server 0.2.13
+# Tinkers' Cataclysm — Server 0.2.14
 
 为 **Minecraft 1.18.2 / Forge 40.3.0** 制作的匠魂 3 × 灾变兼容模组的**仅服务端版**。服务端安装本模组，客户端只安装原有的匠魂 / 灾变依赖，不需要、也不应安装 `tinkers_cataclysm`。
 
@@ -10,8 +10,8 @@
 
 | 用途 | 路径 |
 |---|---|
-| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.13.jar` |
-| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.13.zip` |
+| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.14.jar` |
+| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.14.zip` |
 
 ![腾炎材质预览](docs/ignitium-material-preview.png)
 
@@ -24,7 +24,7 @@
 | Mantle | 1.9.54 | 双端 |
 | L_Ender's Cataclysm | 0.51（1.18.2） | 双端 |
 | Citadel | 1.11.3（本次开发验证版本） | 双端 |
-| `tinkers_cataclysm-0.2.13.jar` | 0.2.13 服务端版 | **仅服务端** |
+| `tinkers_cataclysm-0.2.14.jar` | 0.2.14 服务端版 | **仅服务端** |
 
 - 服务端：将上表 jar 与依赖放入服务端 `mods/`。不要放旧的 1.0.0 双端 jar，也不要同时放原目录的双端版 0.2.0 jar。
 - 客户端：安装 Forge、Mantle、Tinkers' Construct、Cataclysm（及其 Citadel）即可；**不要在客户端放 `tinkers_cataclysm`**。
@@ -46,7 +46,7 @@
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
-resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.13.zip
+resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.14.zip
 resource-pack-sha1=d9af02b8685eef15d246bf51e9f9c7aa88478508
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
@@ -65,7 +65,7 @@ require-resource-pack=true
 
 - 材料 ID：`tinkers_cataclysm:ignitium`；原料沿用灾变的 `cataclysm:ignitium_ingot`（本地旧版汉化叫“焰魔锭”；本模组按需求称“腾炎”）。
 - **不熔融、不浇筑、无自有流体/桶**：已删除熔融腾炎流体、桶、方块、Forge/匠魂流体标签、材料熔化/浇筑配方与全部冶炼炉配方。
-- **一级、可制作材料**：材料定义为 `craftable: true`、`tier: 1`、`sortOrder: 110`、`hidden: false`。这里的 `tier` 是匠魂材料定义等级；头部属性中的采掘等级仍沿用原数值 `minecraft:diamond`。
+- **一级、可制作材料**：材料定义为 `craftable: true`、`tier: 1`、`sortOrder: 110`、`hidden: false`。这里的 `tier` 是匠魂材料定义等级；头部属性中的采掘等级为下界合金级 `minecraft:netherite`。
 - 原料识别由 `tconstruct:material` 配方完成：`cataclysm:ignitium_ingot` 1 个 = 1 材料单位；`value: 1, needed: 1`。
 - **部件制作台直接操作**：在部件制作台的材料格放腾炎锭、模板格放通用模板，选用下列匠魂内置通用图案即可直接制作对应腾炎部件。制作消耗完全沿用匠魂 3.7.2 的标准图案成本（本材料 1 单位 = 1 锭）：
 
@@ -90,11 +90,11 @@ require-resource-pack=true
 
 材料属性（数值与服务端版之前保持一致）：
 
-- 头部：1600 耐久、8.5 采掘速度、3.75 攻击、钻石采掘等级。
-- 手柄：1.15 耐久倍率、1.05 采掘/攻击速度、1.05 攻击伤害。
-- 弓臂：1300 耐久、+0.10 拉弓速度、+0.10 初速度、+0.05 精度。
-- 弓把：1.15 耐久倍率、+0.05 精度、3.0 近战攻击。
-- 修复套件：420 耐久；附加：空属性（供绑定结等通用配方使用）。
+- 头部：1650 耐久、8 采掘速度、4 攻击、下界合金采掘等级。
+- 手柄：1.20 耐久倍率、1.50 采掘速度、0.85 攻击速度、1.35 攻击伤害。
+- 弓臂：1650 耐久、−0.40 拉弓速度、+0.30 初速度、0 精度。
+- 弓把：1.20 耐久倍率、0 精度、4.0 近战攻击。
+- 修复套件：825 耐久；附加：空属性（供绑定结等通用配方使用）。
 - 特性分布：**炽魂**在 `tconstruct:head`/`tconstruct:limb`；**狂躁**在 `tconstruct:handle`/`tconstruct:grip`；**灾变**在 `tconstruct:extra`（绑定结，游戏内中文属性名为“绑定结”，通用工具绑定对应材料属性 ID `tconstruct:extra`）。
 - 外观：原先的单一橙红染色升级为三阶 `grey_to_sprite` 静态渐变/高光材质，保留 `metal` 回退；发光 10。详见下节。
 
@@ -142,6 +142,27 @@ require-resource-pack=true
 
 说明：“焚烧者”= `cataclysm:the_incinerator`；“火焰壁垒”= `cataclysm:bulwark_of_the_flame`；“将要熄灭的灰烬”= `cataclysm:burning_ashes`；“腾炎头盔/鞘翅胸甲/护腿/靴子”对应灾变 `ignitium_helmet`、`ignitium_elytra_chestplate`、`ignitium_leggings`、`ignitium_boots`。所有强化保留 `allow_crystal: true`。
 
+## 数值配置（`config/tinkers_cataclysm-common.toml`）
+
+0.2.14 起，全部**特性数值**都改为 Forge 通用配置（`ForgeConfigSpec`，12 个配置节共 70 个键；服务端 `config/tinkers_cataclysm-common.toml`，首次启动生成）。**改完文件后重启服务端生效**；客户端不需要这个文件。每个键在文件里带注释和 Range 校验（越界值会按 Forge 的校验规则纠正并在启动日志里提示）。
+
+- 分节与默认值（节名 = 特性）：
+  - `[blazing_soul]` `brand_ticks=300`, `max_stacks=5`
+  - `[mania]` `low_health_threshold=0.33`, `mid_health_threshold=0.66`, `low_health_bonus=2`, `mid_health_bonus=1`
+  - `[burning_blood]` `heal_per_brand_level=5.0`
+  - `[lava_sight]` `cooldown_ticks=200`, `brand_ticks=300`, `brand_max_stacks=5`
+  - `[fire_ring]` `brand_chance=0.2`, `fire_seconds=5`, `brand_ticks=300`, `brand_max_stacks=5`
+  - `[molten_flame]` `window_ticks_per_level=10`
+  - `[monstrous]` `cooldown_ticks=350`, `effect_radius=6.0`, `explosion_power=1.0`, `forward_offset=0.75`, `health_threshold=0.5`, `damage_multiplier=0.5`, `knockback_horizontal=1.5`, `knockback_vertical=0.15`, `effect_duration_ticks=200`
+  - `[soul_forging]` `cooldown_ticks=80`, `effect_radius=6.0`, `health_threshold=0.5`, `damage_multiplier=1.0`, `fire_seconds=5`, `knockup_multiplier=2.0`
+  - `[void_erosion]` `bonus_per_level=0.03`（最高等级仍在 `upgrade/void_erosion.json` 的 `max_level`）
+  - `[lava_walker]` `transform_radius=4`, `melt_delay_min_ticks=60`, `melt_delay_max_ticks=120`, `buoyancy_depth=0.5`, `rise_threshold=0.08`, `rise_step=0.08`, `max_rise_per_tick=0.16`
+  - `[unburned_soul]` `min_charge_ticks=30`, `max_charge_ticks=200`, `sigil_min_radius=1.2`, `sigil_max_radius=3.5`, `explosion_radius_multiplier=1.5`, `sigil_y_offset=0.18`, `damage_interval_ticks=10`, `damage_per_pulse=3.0`, `brand_chance=0.15`, `brand_ticks=200`, `brand_max_stacks=5`, `cooldown_ticks=200`, `hold_request_interval_ticks=5`, `hold_timeout_ticks=5`, `confirm_slack_ticks=2`, `charge_knockback_resistance=0.5`, `charge_speed_multiplier=-1.0`, `charge_damage_multiplier=0.5`, `empowerment_base_ticks=40`, `empowerment_ticks_per_power=160`, `fireball_min_speed=0.9`, `fireball_max_speed=1.5`, `fireball_above_head=2.0`, `fireball_launch_delay_ticks=10`, `fireball_hold_rise_per_tick=0.025`
+  - `[cataclysm]` `durability_multiplier=0.20`, `armor_toughness_add=1.0`, `knockback_resistance_add=0.05`, `attack_damage_multiplier=0.20`, `mining_speed_multiplier=0.25`, `velocity_multiplier=0.10`, `damage_reduction=1.0`
+- 约束：`mania.low_health_threshold < mania.mid_health_threshold`；`unburned_soul.max_charge_ticks >= min_charge_ticks`；`fireball_hold_rise_ticks` 自动等于 `fireball_launch_delay_ticks - 1`，不单独配置；`lava_walker.melt_delay_min/max` 谁大谁小都行（内部取 min/max）。
+- **不变的部分**：材料六类数值仍是数据文件 `.../materials/stats/ignitium.json`（见上），强化/材料配方仍是 `.../recipes/...json`；这些不属于“特性数值”。`NATIVE_EXPLOSION_RADIUS_PER_POWER = 2.0` 是原版爆炸公式的固定系数，也不可调。
+- `/tcat_selftest` 的断言已改为读取当前配置（不再写死默认值），改完配置重启后可直接再跑一次回归。若改的是**配方用量/材料数值**，仍需同步 `tools/validate_data.py` 和 `SelfTests` 里对应的数据断言。
+
 ## 强化效果与实现
 
 ### 战斗与治疗
@@ -150,8 +171,8 @@ require-resource-pack=true
 - **熔岩明视**：保留攻击烙印效果——佩戴者在近战或远程攻击命中时为目标叠加一层 15 秒的炽热烙印（最多 5 层），内置冷却 200 tick（10 秒）。**不再提供熔岩中的视野雾效**（见“已知边界”）。
 - **火环**：受到有实体来源的攻击时，令攻击者着火 5 秒；每次受击独立掷 20% 概率，触发时为其叠加一层 15 秒的炽热烙印。
 - **虚空侵蚀**：每级使近战攻击额外增加“本次攻击原始基础伤害”的 3%，5 级共 +15%，合并进同一次近战伤害。
-- **骇人之恶**：生命值 ≤ 50% 且不在冷却（350 tick）时，自动对以玩家为中心的 **6 格**范围（敌对活体包围盒判定）造成 50% 攻击伤害并击退，同时在面前触发不破坏方块的较弱爆炸（威力 **1.0**，原版恶兽头盔为 1.5），并获得 10 秒 `cataclysm:monstrous`。范围与爆炸强度已拆成独立常量 `EFFECT_RADIUS`、`EXPLOSION_POWER`，以上为第一步的阶段值，第二步再调。
-- **灵锻**：主手右击方块后，对以玩家为中心、包围盒外扩 **6 格**的活体造成一次攻击伤害并施加炼狱锻锤式震撼；生命值 ≤ 50% 时点燃目标 5 秒并附带火焰粒子。不破坏方块；冷却 80 tick。范围常量 `EFFECT_RADIUS` 从原版锻锤的 4 格扩为 6 格，属第一步阶段值，第二步可单独调整。
+- **骇人之恶**：生命值 ≤ 50% 且不在冷却（350 tick）时，自动对以玩家为中心的 **6 格**范围（敌对活体包围盒判定）造成 50% 攻击伤害并击退，同时在面前触发不破坏方块的较弱爆炸（威力 **1.0**，原版恶兽头盔为 1.5），并获得 10 秒 `cataclysm:monstrous`。范围、爆炸强度、伤害倍率、击退、冷却与效果时长都是 `[monstrous]` 配置项（见“数值配置”），可直接调。
+- **灵锻**：主手右击方块后，对以玩家为中心、包围盒外扩 **6 格**的活体造成一次攻击伤害并施加炼狱锻锤式震撼；生命值 ≤ 50% 时点燃目标 5 秒并附带火焰粒子。不破坏方块；冷却 80 tick。半径、伤害倍率、冷却、点燃时长等均为 `[soul_forging]` 配置项。
 
 ### 防御与移动
 
@@ -169,7 +190,7 @@ require-resource-pack=true
 ### 未焚之魂
 
 - 仅近战主武器可用。主手右键开始蓄力。**前 30 tick（1.5 秒）不会显现法阵，也不会结算法阵脉冲伤害**；定身、击退抗性与受伤减半等蓄力效果仍从右键开始立即生效。到 1.5 秒时，才在锚点上方约 0.18 格生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）外观法阵**，半径继续随蓄力从 1.2 线性长到 3.5。
-- 法阵伤害由 `SoulSigilManager` 独立计时：**每 10 tick（0.5 秒）对法阵包围盒内敌人造成 3 点间接魔法伤害；每次成功造成伤害后只有 15% 概率施加/叠加一层持续 200 tick 的炽热烙印**，未命中 15% 判定时不加层，已有层数不受影响；不含施放者与盟友。`DAMAGE_INTERVAL_TICKS=10`、`DAMAGE_PER_PULSE=3.0f`、`BRAND_CHANCE=0.15f` 是可直接调整的常量。
+- 法阵伤害由 `SoulSigilManager` 独立计时：**每 10 tick（0.5 秒）对法阵包围盒内敌人造成 3 点间接魔法伤害；每次成功造成伤害后只有 15% 概率施加/叠加一层持续 200 tick 的炽热烙印**，未命中 15% 判定时不加层，已有层数不受影响；不含施放者与盟友。这三个值对应配置键 `unburned_soul.damage_interval_ticks=10`、`damage_per_pulse=3.0`、`brand_chance=0.15`。
 - **只锁水平位置，竖直正常跳跃/下落**：给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 并给 `KNOCKBACK_RESISTANCE` 加 `+0.5`，同时记录开始蓄力时的水平锚点。每 tick 清除水平速度；X/Z 偏离锚点时用只修正水平位置、并让 Y 轴和旋转保持客户端预测的相对位置包拉回。**不拉回 Y、不清零竖直速度、不清除摔落距离**，因此空中开始蓄力不会悬停或触发“未启用飞行”的反作弊误判，跳跃和下落照常，但不能借跳跃、冲刺或飞行横向离开。松开、取消、死亡、退出、换维度或关服时移除两个临时属性修改器；松开也不会再清零速度。零移速仍可能让客户端 FOV 在蓄力开始时缓慢回到基础值，这是原版移动速度属性的可见副作用。
 - 每次进入蓄力、无论是否达到 1.5 秒，结束时都给该工具施加 **200 tick（10 秒）**的冷却；冷却期间右键不会开始蓄力。
 - 蓄力期间收到的后续右键使用请求只作为“仍按住”的心跳：不重置锚点、蓄力起点、进度或临时属性。原版客户端持续按住右键且没有本地使用状态时，会每 `HOLD_REQUEST_INTERVAL_TICKS=5` tick 重发一次 `ServerboundUseItemPacket`；服务端按该心跳维持蓄力。
@@ -181,7 +202,7 @@ require-resource-pack=true
   - 释放时先记录固定法阵的位置与半径并收回外观实体，再以**该法阵中心**调用原版 `Level.explode(player, x, y, z, power, Explosion.BlockInteraction.NONE)`：伤害、击退与音效来自原生爆炸，不破坏方块、不伤施放者。爆炸始终围绕法阵显现时的固定锚点发生。原版对实体的有效爆炸距离为 `2 × power`，因此令 `power = 1.5 × 法阵半径 / 2 = 0.75 × 法阵半径`，**实际爆炸范围恰为当前法阵半径的 1.5 倍**：1.5 秒时半径约 2.32 格（`power≈1.159`），满 10 秒时半径 5.25 格（`power=2.625`，比 0.2.2 的 4 格更大）。
   - 爆炸后额外发送分层魂焰粒子：大型爆炸发射器、青蓝魂火圆环与径向喷发、灵魂粒子和少量大烟雾，并掺入本版本灾变**唯一注册的自定义粒子 `cataclysm:soul_lava`**（0.51 没有专门的爆炸粒子，焰魔本身也使用原版魂火/灵魂/爆炸粒子）；粒子数量与散布随新的爆炸强度增大。
   - 强化窗口：`40 + 160p` tick；窗口内用该武器每次近战暴击都会在**玩家碰撞箱顶部（头顶）再上方 2 格**生成一枚**青蓝色的灾变灵魂火球 `Ignis_Fireball_Entity`**（`setSoul(true)`，客户端使用 `ignis_fireball_soul.png` 贴图，不再使用紫色 `Ignis_Abyss_Fireball_Entity`）。前 9 tick 保持未武装并略微上浮：每个等待 tick 上移 `0.025` 格，9 tick 共 `0.225` 格；到第 10 tick（0.5 秒）才朝目标当时的碰撞箱中心发射，发射速度仍为 `0.9 + 0.6p`。上浮与发射由 `CombatEvents.onWorldTick` 每 tick 末尾驱动 `SoulFlameEffects.tickDelayedFireballs`；**等待中的火球不会因目标死亡、卸载或消失而取消**，此时改用最后已知的目标中心作为落点。等待进度、速度与备用落点写在火球自身的 Forge 持久数据中，区块重载或服务器重启后由 `EntityJoinWorldEvent` 恢复并接着计数；关服只清内存索引，不删除或取消存档里的火球。发射后不再追踪。命中、**1.0 威力原生爆炸**、伤害（蓝球本体为 `8 + 目标最大生命×7%`）、治疗与烙印均沿用灾变蓝球的原生代码；切回蓝球后不再继承紫球的 `10 + 最大生命×20%` 伤害与 2.0 威力爆炸。
-  - 实现：`UnburnedSoulModifier` 以服务端 `ACTIVE_CHARGES` 保存每次蓄力的手、工具、起点、最后心跳和锚点；`SoulSigilManager` 持有固定法阵并独立结算伤害脉冲，`SigilAnchor` 在释放移除实体前保存位置与半径。死亡、退出、换维度、取消蓄力与关服时清理；异常中断存档的未管理法阵会在加入世界时取消，不留下永久伤害区域。数值常量集中在 `SoulSigilManager`（法阵伤害/烙印概率）与 `SoulFlameEffects`（蓄力/爆炸/火球）。
+  - 实现：`UnburnedSoulModifier` 以服务端 `ACTIVE_CHARGES` 保存每次蓄力的手、工具、起点、最后心跳和锚点；`SoulSigilManager` 持有固定法阵并独立结算伤害脉冲，`SigilAnchor` 在释放移除实体前保存位置与半径。死亡、退出、换维度、取消蓄力与关服时清理；异常中断存档的未管理法阵会在加入世界时取消，不留下永久伤害区域。数值改由 `[unburned_soul]` 配置节控制（见“数值配置”）。
 
 ## 服务端版相对双端版的改动清单
 
@@ -205,7 +226,7 @@ require-resource-pack=true
 3. **资源包需要部署或客户端手动启用**：未启用时服务端机制仍可玩，但界面文本/材料外观不完整；jar 不会也不能代替客户端资源包。
 4. **旧存档不可无损保留旧流体**：从自建流体的 1.0.0 或双端版升级，需接受 Forge 清理缺失注册项；建议新开世界或先备份。
 5. **客户端侧的匠魂工具重建只认识数据驱动定义**：未安装本模组的客户端会在收到工具栈时按数据驱动的动态占位重建 `tic_stats`/`tic_modifiers`/`tic_volatile_data`。因此依赖服务端静态类的客户端显示（如灾变派生的词条、其属性加成数值、稀有度与白色耐久条等）在未装本模组的客户端上可能回退或不显示；实际伤害、防护、触发与飞行判定仍由服务端静态类执行。0.2.12 用数据驱动的 `scorching_atmosphere_wings` 修复了直接阻塞鞘翅起飞的 `ELYTRA` 易变标记问题，正常游玩不受影响。`/tcat_selftest` 覆盖的是服务端行为；资源包与工具提示的客户端观感仍建议进服后目视确认。
-6. **0.2.13 的熔岩行者（真实方块版）尚未在图形客户端内重新实机复测**：17 项服务端集成自检、真实 `ItemStack.use` 路径、数据校验与 clean 构建均已通过；转换集合/排除条件（上方阻挡、流动熔岩、实体占位、水）、`scheduleTick` 60–120 tick、潜行/飞行/无重力/空中不转换与伤害隔离均由 `FakePlayer` 自检覆盖。实际手感（延迟下的转换时机、跳跃、熔岩流动更新与融化节奏）仍需进服确认。
+6. **0.2.14 的熔岩行者（真实方块版）与 0.2.14 的配置化改动尚未在图形客户端内重新实机复测**：17 项服务端集成自检、真实 `ItemStack.use` 路径、数据校验与 clean 构建均已通过；转换集合/排除条件（上方阻挡、流动熔岩、实体占位、水）、`scheduleTick` 60–120 tick、潜行/飞行/无重力/空中不转换与伤害隔离均由 `FakePlayer` 自检覆盖。实际手感（延迟下的转换时机、跳跃、熔岩流动更新与融化节奏）仍需进服确认。
 7. **不要把本模组 jar 放进客户端 `mods`**：它是仅服务端版，正确的客户端只需要匠魂、地幔、灾变等既有依赖。0.2.11 起的未焚之魂按无本模组客户端设计，不再依赖客户端缺失的使用时长/动作钩子；逻辑客户端副本仍不会启动服务端蓄力。正确且受支持的部署方式仍是独立专用服务器安装本 jar，客户端不要安装 `tinkers_cataclysm`。
 
 ## 开发与验证
@@ -222,7 +243,7 @@ require-resource-pack=true
 - 开发运行时类路径是目录而非最终 jar，因此 Gradle 的 `server` run 额外传入 `--mixin.config tinkers_cataclysm.mixins.json`；最终 jar 则由 `META-INF/MANIFEST.MF` 的 `MixinConfigs` 让 Mixin 自动发现（清单已校验）。
 - 调试日志确认：`Registering mixin config: tinkers_cataclysm.mixins.json`、`Preparing tinkers_cataclysm.mixins.json (1)`、`Mixing InteractionHandlerMixin from tinkers_cataclysm.mixins.json into slimeknights.tconstruct.tools.logic.InteractionHandler`。
 - 干净测试世界启动成功：Tinkers 日志为 `Loaded 108 dynamic modifiers`（Tinkers 原有 94 个 + 本模组 13 个显示占位 + 1 个隐藏翼标记）；48 个材料照常加载。一次初次配置的空 `modules` 占位失败已定位并修复，最终世界与日志无本模组加载错误。
-- 通过 RCON 管理运行中的专用服务端，管理员命令 `/tcat_selftest` 在最终 0.2.13 源码上运行一次并给出 **17/17 passed**（存档日志 `verification/server-selftest-0.2.13.log`），随后 `stop` 正常关服、端口关闭。
+- 通过 RCON 管理运行中的专用服务端，管理员命令 `/tcat_selftest` 在最终 0.2.14 源码上运行一次并给出 **17/17 passed**（存档日志 `verification/server-selftest-0.2.14.log`），随后 `stop` 正常关服、端口关闭。
 - 17 项自检：
   1. 注册项/材料数据：tier 1、`craftable`、材料定义与六类属性、13 个静态强化及其 hooks；服务端没有本命名空间的自定义物品/方块/流体；`ModifierManager.getValue` 解析为真实服务端类且 13 个 `ComposableModifier` 显示占位与隐藏翼标记已由数据包加载。
   2. 灾变：腾炎绑定结（`tconstruct:extra`）材料属性带灾变；仅装灾变时，工具实际特质列表只有灾变，没有 `tconstruct:netherite` 或 `tconstruct:unbreakable`。属性 NBT 与同材料、直接安装下界合金+不毁的参照工具一致，`tconstruct:indestructible`（物品不毁于火焰/熔岩）标记存在，`ToolDamageUtil.damage` 无法对灾变工具造成耐久损失、无灾变基准对照则会正常损失耐久；虚空侵蚀不派生，也不获得这些效果。逐个验证其余 11 个既有修正都派生 1 层灾变，并实际获得火焰免疫与耐久提升；两来源、三来源以及“已带灾变再加派生来源”均只保留 1 层灾变，原有真实的 Netherite/Unbreakable 升级不会被覆盖或丢失。
@@ -231,21 +252,21 @@ require-resource-pack=true
   5. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
   6. 未焚之魂（0.2.11 服务端心跳架构）：用真实 `ItemStack.use` 开始蓄力后，自检明确验证服务端 `isUsingItem()==false`（模拟无本模组客户端原版预测被丢弃的路径），且工具没有匠魂 active modifier/旧 CHARGING NBT。按住期间每隔 `HOLD_REQUEST_INTERVAL_TICKS=5` tick 再发真实右键请求：不重置起点，第 29 tick 仍无法阵，原按下后的第 30 tick（1.5 秒）生成真实蓝色等待态 `Flame_Strike_Entity`，初始半径约 1.545 格。停止请求后，直到 `HOLD_TIMEOUT_TICKS=5` tick 仍保持蓄力，下一 tick 才由服务端判定松开、移除法阵并应用完整 10 秒冷却；从最后一次确认请求的 tick 计算蓄力时长，因此测试得到精确的 0.3 威力，不会把等待超时的空转计入强化。开始即零移速、击退抗性 +0.5、受伤减半；把玩家移动 1 格/抬高并赋速度，以及蓄力到 60 tick 后移动 7 格再赋速度，均只被服务端拉回水平 X/Z 锚点，Y 位移和竖直速度保留，同时验证原视角旋转（yaw 37.5 / pitch 18.25）不变；临时属性在结束/取消/死亡/退出/换维度时移除。法阵每 10 tick 对范围内目标造成恰好 3 点伤害，9 tick 不重复、第 10 tick 再造成 3 点，并以确定性随机种子验证 15% 烙印判定成功只加一层、失败不加层；范围外不受伤。松手释放从固定法阵中心爆炸：旧 2.25 格爆炸够不到但新 2.835 格半径内含的目标受伤，超出新半径的目标与施放者不受伤。强化暴击在玩家头顶上方 2 格生成蓝色 `Ignis_Fireball_Entity`；前 9 tick 未武装、仅每 tick 上浮 0.025 格，共 0.225 格，水平不漂移；第 10 tick 才朝目标当前中心发射并命中、伤害目标；第二枚火球在第 4 tick 清内存索引后从持久数据恢复，丢失目标仍按原进度上浮、第 10 tick 不取消并朝最后已知目标中心发射。最后验证正常释放与仅 25 tick 心跳的短蓄力都进入 10 秒冷却、冷却中无法再蓄力，且短蓄力不爆炸、不进入强化。
   7. 灼伤大气：默认启用、ELYTRA 标记；`reconcile` 会为旧胸甲补入数据驱动的 `scorching_atmosphere_wings`（`ComposableModifier`），关闭能力时该标记从 `tic_upgrades` 移除、胸甲 `canElytraFly` 立即变 false，再次开启恢复；创造模式且有 `mayfly/flying` 时启用能力会暂时让出创造飞行且保留 ELYTRA，关闭能力恢复 `mayfly`，再次开启重新让出；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）同样触发切换。
-  8. 熔岩行者（0.2.13，1.18.2 灾变熔化下界岩式）：护腿上的旧位置不触发，靴子层才激活；在高空 11×11 熔岩池自检中，`LavaWalkerManager.tick` 恰好把圆形半径 4 内 42 个合法熔岩源替换成 `cataclysm:melting_netherrack`（`age=0`），逐个验证 `scheduleTick` 已排期，并验证不传送、不改玩家速度；上方有方块、流动熔岩（`LEVEL=2`）、僵尸占位的格不被替换；潜行、创造飞行、无重力、空中不转换；移开上方遮挡后潜行仍不替换、取消潜行后立即替换；水不替换；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
+  8. 熔岩行者（1.18.2 灾变熔化下界岩式，按配置值）：护腿上的旧位置不触发，靴子层才激活；在高空 11×11 熔岩池自检中，`LavaWalkerManager.tick` 按默认配置恰好把圆形半径 4 内 42 个合法熔岩源替换成 `cataclysm:melting_netherrack`（`age=0`），逐个验证 `scheduleTick` 已排期，并验证不传送、不改玩家速度；上方有方块、流动熔岩（`LEVEL=2`）、僵尸占位的格不被替换；潜行、创造飞行、无重力、空中不转换；移开上方遮挡后潜行仍不替换、取消潜行后立即替换；水不替换；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
 - 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接。**客户端实际碰撞预测与画面手感不能由 `FakePlayer` 验证**，仍需图形客户端实机确认；本次没有把源码推演或 FakePlayer 自检当作图形客户端验收。
 
 ### 最终产物校验值
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.13.jar` | 122019 | SHA-256 `f380c175558ae9967100c2ad1d4db0411cec38f76c90e7a361b86b38cc45a102` |
-| `tinkers_cataclysm-server-resources-0.2.13.zip` | 82772 | SHA-256 `4e39c08f137ab1a0312307c687b110d7293b5d43c6f47c26ebded9b4244873aa`；SHA-1 `d9af02b8685eef15d246bf51e9f9c7aa88478508` |
+| `tinkers_cataclysm-0.2.14.jar` | 134817 | SHA-256 `2bb7435d010c61fdfeb0706d5e35e59d839b92903470940b98fb859633021ff4` |
+| `tinkers_cataclysm-server-resources-0.2.14.zip` | 82772 | SHA-256 `4e39c08f137ab1a0312307c687b110d7293b5d43c6f47c26ebded9b4244873aa`；SHA-1 `d9af02b8685eef15d246bf51e9f9c7aa88478508` |
 
-发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。0.2.13 重做熔岩行者：放弃 0.2.12 的逐玩家 barrier 碰撞面，改用 1.18.2 灾变腾炎靴子的做法——把脚下的熔岩源换成 `cataclysm:melting_netherrack`（按原版 `randomTicks` 与 60–120 tick 计划刻融化回熔岩），真实方块同步给所有客户端；灼伤大气的 0.2.12 隐藏翼标记修复保留。0.2.10 的水平锚点蓄力、5 tick 松手超时、服务端 `ACTIVE_CHARGES` 状态机、旧标记清理与 0.2.6 灾变派生保持不变。资源包内容未变（SHA-1 相同）。
+发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。0.2.14：① 全部特性数值改为 Forge 通用配置 `config/tinkers_cataclysm-common.toml`（新 `TCConfig`，12 个配置节；默认值与 0.2.13 一致；`/tcat_selftest` 已改为读取当前配置）；② 材料数值按用户定稿更新，头部采掘等级改为下界合金级 `minecraft:netherite`（头部 1650/8/4，手柄 1.2/1.5/0.85/1.35，弓臂 1650/-0.4/0.3/0，弓把 1.2/0/4，修复套件 825）；③ 0.2.13 的熔岩行者熔化下界岩实现与 0.2.12 的灼伤大气隐藏翼修复保留。资源包内容未变（SHA-1 相同）。
 
 ### 仓库目录
 
-- `src/main/java/com/tinkerscataclysm/`：25 个 Java 源文件（服务端逻辑、注册、Mixin、自检）。
+- `src/main/java/com/tinkerscataclysm/`：26 个 Java 源文件（服务端逻辑、注册、配置、Mixin、自检）。
 - `src/main/resources/`：仅数据包（配方/材料/强化占位）、`mods.toml`、Mixin 配置与模组图标；无 `assets/`、无旧流体文件。
 - `resourcepack/`：可选客户端显示资源包源码（中文为用户最终定稿，英文逐条同步；含材质生成配置、3 张调色板素材、120 张腾炎专属 PNG 与法阵无雾化着色器覆盖）。
 - `docs/ignitium-material-preview.png`：README 使用的材质效果预览图。
