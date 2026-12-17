@@ -54,6 +54,11 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         if (source != InteractionSource.RIGHT_CLICK) return InteractionResult.PASS;
         if (player.getCooldowns().isOnCooldown(player.getItemInHand(hand).getItem())) return InteractionResult.PASS;
         ModDataNBT data = tool.getPersistentData();
+        // While right click is held the client may resend its use request before it has received the using-item
+        // state (for example on a high latency connection). Restarting an already active charge would move
+        // CHARGE_START forward, so the eventual release could look like an early cancel even after a long hold.
+        // Repeated use requests are therefore no-ops and the original start tick is kept.
+        if (data.getBoolean(CHARGING) && player.isUsingItem()) return InteractionResult.CONSUME;
         data.putBoolean(CHARGING, true);
         data.putInt(CHARGE_START, player.tickCount);
         if (player instanceof ServerPlayer serverPlayer) {

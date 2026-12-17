@@ -1,4 +1,4 @@
-# Tinkers' Cataclysm — Server 0.2.6
+# Tinkers' Cataclysm — Server 0.2.7
 
 为 **Minecraft 1.18.2 / Forge 40.3.0** 制作的匠魂 3 × 灾变兼容模组的**仅服务端版**。服务端安装本模组，客户端只安装原有的匠魂 / 灾变依赖，不需要、也不应安装 `tinkers_cataclysm`。
 
@@ -10,8 +10,8 @@
 
 | 用途 | 路径 |
 |---|---|
-| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.6.jar` |
-| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.6.zip` |
+| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.7.jar` |
+| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.7.zip` |
 
 ![腾炎材质预览](docs/ignitium-material-preview.png)
 
@@ -24,7 +24,7 @@
 | Mantle | 1.9.54 | 双端 |
 | L_Ender's Cataclysm | 0.51（1.18.2） | 双端 |
 | Citadel | 1.11.3（本次开发验证版本） | 双端 |
-| `tinkers_cataclysm-0.2.6.jar` | 0.2.6 服务端版 | **仅服务端** |
+| `tinkers_cataclysm-0.2.7.jar` | 0.2.7 服务端版 | **仅服务端** |
 
 - 服务端：将上表 jar 与依赖放入服务端 `mods/`。不要放旧的 1.0.0 双端 jar，也不要同时放原目录的双端版 0.2.0 jar。
 - 客户端：安装 Forge、Mantle、Tinkers' Construct、Cataclysm（及其 Citadel）即可；**不要在客户端放 `tinkers_cataclysm`**。
@@ -46,7 +46,7 @@
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
-resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.6.zip
+resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.7.zip
 resource-pack-sha1=d277733aa2dceb6593b9636c45505bde1066c204
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
@@ -168,6 +168,7 @@ require-resource-pack=true
 - 法阵伤害由 `SoulSigilManager` 独立计时：**每 10 tick（0.5 秒）对法阵包围盒内敌人造成 3 点间接魔法伤害；每次成功造成伤害后只有 15% 概率施加/叠加一层持续 200 tick 的炽热烙印**，未命中 15% 判定时不加层，已有层数不受影响；不含施放者与盟友。`DAMAGE_INTERVAL_TICKS=10`、`DAMAGE_PER_PULSE=3.0f`、`BRAND_CHANCE=0.15f` 是可直接调整的常量。
 - 蓄力位移仍不绑定玩家坐标、不回传位置或清除速度：给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 使常规行走速度归零，并给 `KNOCKBACK_RESISTANCE` 加 `+0.5` 减轻强制位移。**跳跃、击退和外部位移都允许正常发生**，因此没有拉回、没有视角重置，也不需要每 tick 发包；松开、取消、死亡、退出、换维度或关服时两个临时属性修改器都会移除。法阵固定在生成点（伤害与松手爆炸都在那里）不代表定身延后：定身与减伤从开始蓄力即生效。零移速仍可能让客户端 FOV 在蓄力开始时缓慢回到基础值，这是原版移动速度属性的可见副作用。
 - 每次进入蓄力、无论是否达到 1.5 秒，结束时都给该工具施加 **200 tick（10 秒）**的冷却；冷却期间右键不会开始蓄力。
+- 蓄力期间若再次收到右键使用请求（按住右键时客户端可能在收到“正在使用”状态前重发，高延迟下更常见），只要该次蓄力仍在进行，就忽略重复请求：不重置蓄力起点、使用时长或临时属性。计时始终从第一次有效按下开始，避免“持续按住却仍按不足 1.5 秒处理”的情况。
 - 蓄力期间 Forge `LivingHurtEvent` 在任何防护计算前把受到的伤害乘以 0.5；该减伤从开始蓄力即生效。
 - 松开时至少蓄力 30 tick（1.5 秒）才触发法阵伤害与释放；不足 1.5 秒直接结束蓄力，不生成法阵、不爆炸、不进入强化状态，但仍进入 10 秒冷却。
 - 蓄力比例 `p = clamp(ticks / 200, 0.15, 1.0)`：1.5 秒时 `p = 0.15`，对应最小法阵半径约 1.545 格；10 秒后 `p = 1`、法阵半径 3.5 格，继续蓄力不增加效果。
@@ -220,7 +221,7 @@ require-resource-pack=true
   3. 部件制作台：原料配方将腾炎锭解析为 ignitium、1 锭=1 单位；用匠魂真实的 `PartRecipe.partialMatch/matches/assemble` 和通用模板逐项验证 14 种可用图案及成本，产物材料均为 `tinkers_cataclysm:ignitium`；弓弦不在可用列表。
   4. 11 个自有配方数量正确、10 个 `ModifierRecipe` 解析后的材料数量/槽位/最高等级正确；熔岩行者已从护腿升级迁为靴子能力，无冶炼/浇筑/熔化配方。
   5. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
-  6. 未焚之魂：开始蓄力立即零移速、击退抗性 +0.5；前 29 tick 没有法阵或脉冲，到 30 tick（1.5 秒）才在玩家当时位置生成真实蓝色等待态 `Flame_Strike_Entity`，初始半径约 1.545 格；`SoulSigilManager.tickPlayer` 仅对法阵内目标每 10 tick 造成恰好 3 点伤害，9 tick 不重复、第 10 tick 再造成 3 点，并用确定性随机种子验证 15% 烙印判定成功时只加一层、失败时不加层。随后把玩家强制位移 7 格：位置/速度/朝向不被拉回或改写，临时属性仍生效，法阵坐标不变且第三次脉冲仍命中旧的固定范围。松手后法阵移除并从其固定位置爆炸：旧 2.25 格爆炸够不到、但新 2.835 格半径内的目标受伤，超出新半径的目标不受伤，施放者不受伤。正常释放与仅 29 tick 的提前中止都进入 10 秒冷却，冷却中无法再次蓄力；不足 1.5 秒不爆炸、不进入强化。强化暴击在玩家头顶上方 2 格生成 `Ignis_Fireball_Entity`，并验证 `isSoul()` 为 true（蓝色贴图分支）；前 9 tick 保持未武装、只向正上方逐 tick 上浮 0.025 格（共 0.225 格），水平位置不变且目标不受伤；第 10 tick（0.5 秒）停止上浮、获得朝向目标当前中心的向下速度并武装，随后逐 tick 推进并命中、伤害暴击目标。第二枚火球在第 4 tick 清除内存索引并从持久数据恢复，随后丢弃目标：仍按原进度逐 tick 上浮、不提前发射、第 10 tick 不取消并朝最后已知目标中心发射。
+  6. 未焚之魂：开始蓄力立即零移速、击退抗性 +0.5；前 29 tick 没有法阵或脉冲，到 30 tick（1.5 秒）才在玩家当时位置生成真实蓝色等待态 `Flame_Strike_Entity`，初始半径约 1.545 格；`SoulSigilManager.tickPlayer` 仅对法阵内目标每 10 tick 造成恰好 3 点伤害，9 tick 不重复、第 10 tick 再造成 3 点，并用确定性随机种子验证 15% 烙印判定成功时只加一层、失败时不加层。随后把玩家强制位移 7 格：位置/速度/朝向不被拉回或改写，临时属性仍生效，法阵坐标不变且第三次脉冲仍命中旧的固定范围。松手后法阵移除并从其固定位置爆炸：旧 2.25 格爆炸够不到、但新 2.835 格半径内的目标受伤，超出新半径的目标不受伤，施放者不受伤。正常释放与仅 29 tick 的提前中止都进入 10 秒冷却，冷却中无法再次蓄力；不足 1.5 秒不爆炸、不进入强化。强化暴击在玩家头顶上方 2 格生成 `Ignis_Fireball_Entity`，并验证 `isSoul()` 为 true（蓝色贴图分支）；前 9 tick 保持未武装、只向正上方逐 tick 上浮 0.025 格（共 0.225 格），水平位置不变且目标不受伤；第 10 tick（0.5 秒）停止上浮、获得朝向目标当前中心的向下速度并武装，随后逐 tick 推进并命中、伤害暴击目标。第二枚火球在第 4 tick 清除内存索引并从持久数据恢复，随后丢弃目标：仍按原进度逐 tick 上浮、不提前发射、第 10 tick 不取消并朝最后已知目标中心发射。另用真实 `ItemStack.use` 触发右键，在第 20 tick 再发送一次使用请求：验证 `CHARGE_START` 不变、使用剩余时长不重置、第 30 tick 仍生成法阵，松手后成功进入强化窗口并施加冷却（修复前该路径只算 10 tick，法阵与强化都丢失）。
   7. 灼伤大气：默认启用、ELYTRA 标记；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）后，胸甲 `canElytraFly` 立即变 false、飞行钩子要求停止；再次切换恢复。
   8. 熔岩行者：护腿上的旧位置不触发，靴子层才激活；解析到熔岩表面锚点、执行原有表面着地/速度逻辑；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
 - 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接。**仅发给真实玩家的临时碰撞方块包与客户端实际移动手感不能由 `FakePlayer` 验证**，仍需图形客户端实机确认；本次没有把发包路径当作已实机验收。
@@ -229,10 +230,10 @@ require-resource-pack=true
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.6.jar` | 114435 | SHA-256 `7bf576d709348c705bafe7801fc6d4c4c5669eee1489a85a9f6b6d98661094d8` |
-| `tinkers_cataclysm-server-resources-0.2.6.zip` | 82745 | SHA-256 `710bdc7de50f33cf50d855ca52697c7d608e61680879f1974e150cdc3fd89e85`；SHA-1 `d277733aa2dceb6593b9636c45505bde1066c204` |
+| `tinkers_cataclysm-0.2.7.jar` | 115352 | SHA-256 `d4f2b504416517ff56d46f74d28e99df9a2094e0d0d6fe2f46eadb2b8b26a1f3` |
+| `tinkers_cataclysm-server-resources-0.2.7.zip` | 82745 | SHA-256 `710bdc7de50f33cf50d855ca52697c7d608e61680879f1974e150cdc3fd89e85`；SHA-1 `d277733aa2dceb6593b9636c45505bde1066c204` |
 
-发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次实际改动为服务端新增灾变特质及其直接效果、11 条派生关系、自检、版本号与文档，并更新可选资源包的中英文文本；请同步替换客户端资源包以显示灾变的名称、flavor 与描述。
+发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。0.2.7 修复了未焚之魂在按住右键期间收到重复使用请求时重置蓄力起点的问题；重复请求现在不会延长所需蓄力时间，也不会阻止法阵与强化状态的正常触发。0.2.6 的灾变特质、直接效果与派生关系保持不变。资源包内容未变（仅随版本改名），已部署旧资源包的客户端无需更改 SHA-1。
 
 ### 仓库目录
 

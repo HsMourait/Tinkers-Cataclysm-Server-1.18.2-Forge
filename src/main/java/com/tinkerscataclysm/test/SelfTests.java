@@ -19,6 +19,7 @@ import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
+import net.minecraft.world.InteractionResultHolder;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.damagesource.EntityDamageSource;
 import net.minecraft.world.effect.MobEffectInstance;
@@ -298,6 +299,7 @@ public final class SelfTests {
             for (ModifierId source : derivedSources) {
                 ToolStack derived = ToolStack.from(makeStableTool(TinkerTools.sword.get(), source));
                 check(derived.getUpgrades().getLevel(source) == 1 && derived.getUpgrades().getLevel(Modifiers.CATACLYSM_ID) == 0, "source upgrade storage changed for " + source);
+                check(derived.getModifiers().getLevel(source) == 1, "derived modifier lost its own effective entry: " + source);
                 check(derived.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "modifier did not derive exactly one Cataclysm: " + source);
                 check(derived.getModifiers().getLevel(netherite) == 0 && derived.getModifiers().getLevel(unbreakable) == 0, "derived Cataclysm unexpectedly exposed Netherite/Unbreakable as traits for " + source);
                 check(derived.getVolatileData().getBoolean(new ResourceLocation("tconstruct", "indestructible")), "derived Cataclysm lacks fire immunity for " + source);
@@ -592,6 +594,38 @@ public final class SelfTests {
         check(SoulSigilManager.DAMAGE_INTERVAL_TICKS == 10 && Math.abs(SoulSigilManager.DAMAGE_PER_PULSE - 3.0f) < 0.0001f, "charge pulse must be 3 damage every 10 ticks (0.5s)");
         check(Math.abs(SoulSigilManager.BRAND_CHANCE - 0.15f) < 0.00001f, "sigil Blazing Brand chance must be 15%");
         check(SoulSigilManager.brandRollSucceeds(0.0f) && SoulSigilManager.brandRollSucceeds(0.1499f) && !SoulSigilManager.brandRollSucceeds(0.15f) && !SoulSigilManager.brandRollSucceeds(0.9999f), "Blazing Brand roll boundary is not 15%");
+
+        // Regression: while right click is held, the client can send another use request before it has received the
+        // using-item state. That repeated request must not restart the charge clock or duplicate its root attributes.
+        ItemStack repeatStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, repeatStack);
+        InteractionResultHolder<ItemStack> firstUse = repeatStack.use(level, fake, InteractionHand.MAIN_HAND);
+        check(firstUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "real right-click use did not enter the charging state");
+        ToolStack repeatTool = ToolStack.from(fake.getUseItem());
+        check(repeatTool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) == 1 && repeatTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "real Unburned Soul tool lacks its own or the derived Cataclysm entry");
+        check(fake.getUseItem().getUseDuration() > 1_000_000, "real right-click charge is not unlimited");
+        int firstStart = repeatTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start"));
+        int remainingBeforeRepeat = fake.getUseItemRemainingTicks();
+        fake.tickCount = firstStart + 20;
+        InteractionResultHolder<ItemStack> repeatedUse = repeatStack.use(level, fake, InteractionHand.MAIN_HAND);
+        check(repeatedUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "repeated use request interrupted the original charge");
+        check(repeatTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start")) == firstStart, "repeated use request restarted the charge clock");
+        check(fake.getUseItemRemainingTicks() == remainingBeforeRepeat && fake.getUseItem().getUseDuration() > 1_000_000, "repeated use request reset the unlimited use duration");
+        // The original press was at firstStart. The repeated request arrived 20 ticks later; at tick 30 the full
+        // 1.5-second charge must still produce the sigil and release exactly as it would without that extra request.
+        UnburnedSoulModifier repeatModifier = new UnburnedSoulModifier();
+        ModifierEntry repeatEntry = new ModifierEntry(Modifiers.UNBURNED_SOUL_ID, 1);
+        fake.tickCount = firstStart + SoulFlameEffects.MIN_CHARGE_TICKS;
+        repeatModifier.onUsingTick(repeatTool, repeatEntry, fake, 0);
+        check(SoulSigilManager.hasCharge(fake.getUUID()), "repeated use request reset the charge and prevented the sigil at 1.5 seconds");
+        fake.releaseUsingItem();
+        check(!fake.isUsingItem() && !UnburnedSoulModifier.isCharging(fake), "real release after repeated use left the player charging");
+        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "holding through the repeated use request did not enter the empowered state");
+        check(fake.getCooldowns().isOnCooldown(repeatStack.getItem()), "real release after repeated use did not apply the cooldown");
+        check(!SoulSigilManager.hasCharge(fake.getUUID()), "real release after repeated use left the charge sigil behind");
+        SoulFlameEffects.clearDelayedFireballTracking();
+        UnburnedSoulModifier.clearChargeLock(fake);
+        resetPlayer(fake);
 
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
         if ((fake.tickCount & 1) != 0) fake.tickCount++;
