@@ -1,115 +1,47 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.modifiers.LavaWalkerModifier;
-import net.minecraft.core.BlockPos;
-import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.server.level.ServerLevel;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.world.entity.player.Player;
-import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import java.util.EnumSet;
 
 /**
- * Server-only lava walking without touching the real world. While the boots are active we send this player (and only
- * this player) invisible barrier blocks 5x5 around the lava surface. The vanilla client then gets an ordinary solid
- * collision, so its own movement prediction has no lava drag and no sinking. The server world remains lava; the fake
- * blocks are removed with real block-update packets as soon as the ability stops, and they are never persisted.
+ * Server-authoritative lava-surface walking. Instead of changing blocks on the client, the server corrects only the
+ * player's Y position when it falls below the lava surface, preserving horizontal velocity and client rotation. The
+ * client keeps predicting movement; no blocks in the shared world are changed, so nothing can leak into an unload,
+ * a logout or a crash. The correction is absolute-Y with relative X/Z, so the client keeps its own horizontal motion.
  */
 public final class LavaWalkerManager {
     public static final int NO_SUPPORT = Integer.MIN_VALUE;
-    private static final int PLATFORM_RADIUS = 2;
     private static final int MAX_SEARCH_DOWN = 32;
-    private static final int REFRESH_TICKS = 10;
-    private static final Map<UUID, State> STATES = new HashMap<>();
+    private static final EnumSet<ClientboundPlayerPositionPacket.RelativeArgument> KEEP_HORIZONTAL_AND_ROTATION =
+            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.X, ClientboundPlayerPositionPacket.RelativeArgument.Z,
+                    ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT);
 
     private LavaWalkerManager() {}
 
-    private static final class State {
-        final ServerLevel level;
-        final Set<BlockPos> fakeBlocks = new HashSet<>();
-        long lastRefresh;
-
-        State(ServerLevel level) {
-            this.level = level;
-        }
-    }
-
-    /** Called at the end of each player tick; this is the cleanup/update point for the client-only collision shelf. */
+    /** Called at the end of each player tick. Keeps an active wearer at the top of the lava column beneath them. */
     public static void tick(Player player) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return;
-        // Forge's headless FakePlayer has no network connection; real players always do.
-        if (serverPlayer.connection == null) return;
-        State state = STATES.get(player.getUUID());
-        if (!LavaWalkerModifier.isActive(player)) {
-            stop(serverPlayer, state, true);
-            return;
-        }
-
-        int supportY = findLavaSupportY(player);
-        if (supportY == NO_SUPPORT) {
-            stop(serverPlayer, state, true);
-            return;
-        }
-
-        ServerLevel level = serverPlayer.getLevel();
-        if (state != null && state.level != level) {
-            // A dimension change rebuilds the client world; the old positions must not be reverted as packets in the new dimension.
-            STATES.remove(player.getUUID(), state);
-            state = null;
-        }
-        if (state == null) {
-            state = new State(level);
-            state.lastRefresh = level.getGameTime();
-            STATES.put(player.getUUID(), state);
-        }
-
-        Set<BlockPos> desired = new HashSet<>();
-        int centerX = serverPlayer.getBlockX();
-        int centerZ = serverPlayer.getBlockZ();
-        for (int dx = -PLATFORM_RADIUS; dx <= PLATFORM_RADIUS; dx++) {
-            for (int dz = -PLATFORM_RADIUS; dz <= PLATFORM_RADIUS; dz++) {
-                BlockPos pos = new BlockPos(centerX + dx, supportY, centerZ + dz);
-                if (level.getFluidState(pos).is(FluidTags.LAVA)) desired.add(pos);
-            }
-        }
-
-        for (BlockPos oldPos : new ArrayList<>(state.fakeBlocks)) {
-            if (!desired.contains(oldPos)) {
-                serverPlayer.connection.send(new ClientboundBlockUpdatePacket(oldPos, level.getBlockState(oldPos)));
-                state.fakeBlocks.remove(oldPos);
-            }
-        }
-        BlockState fakeState = Blocks.BARRIER.defaultBlockState();
-        for (BlockPos pos : desired) {
-            if (state.fakeBlocks.add(pos)) {
-                serverPlayer.connection.send(new ClientboundBlockUpdatePacket(pos, fakeState));
-            }
-        }
-
-        // A client that is already a little inside the lava block will not be pushed out by collision alone. Lift
-        // the feet to the top of the newly provided shelf once, after the block packets, so it can stand and jump
-        // normally from the first tick instead of remaining embedded in the barrier collision shape.
-        double shelfTop = supportY + 1.0;
-        if (serverPlayer.getY() < shelfTop - 0.01) {
-            serverPlayer.connection.teleport(serverPlayer.getX(), shelfTop, serverPlayer.getZ(), serverPlayer.getYRot(), serverPlayer.getXRot());
-        }
-
-        // A flowing lava update can overwrite our client-side block state. A cheap periodic refresh keeps the shelf solid.
-        long now = level.getGameTime();
-        if (state.fakeBlocks.size() != desired.size() || now - state.lastRefresh >= REFRESH_TICKS) {
-            for (BlockPos pos : state.fakeBlocks) {
-                serverPlayer.connection.send(new ClientboundBlockUpdatePacket(pos, fakeState));
-            }
-            state.lastRefresh = now;
-        }
+        if (!(player instanceof ServerPlayer serverPlayer) || serverPlayer.connection == null) return;
+        if (!LavaWalkerModifier.isActive(serverPlayer)) return;
+        int supportY = findLavaSupportY(serverPlayer);
+        if (supportY == NO_SUPPORT) return;
+        double surfaceTop = supportY + 1.0D;
+        if (serverPlayer.getY() >= surfaceTop - 0.001D) return;
+        // X/Z are sent relative with zero delta so the client-owned walking direction and horizontal momentum survive.
+        // Y is absolute and zeroes only downward velocity, leaving the standard jump key free to leave the surface.
+        serverPlayer.connection.teleport(serverPlayer.getX(), surfaceTop, serverPlayer.getZ(),
+                serverPlayer.getYRot(), serverPlayer.getXRot(), KEEP_HORIZONTAL_AND_ROTATION);
+        serverPlayer.setDeltaMovement(serverPlayer.getDeltaMovement().x, 0.0D, serverPlayer.getDeltaMovement().z);
+        serverPlayer.setOnGround(true);
+        // Tell vanilla's move handler this tick is supported from below, so its "floating too long" check does not
+        // treat a survival lava walker (or a Creative wearer whose mayfly was yielded to the elytra) as flying.
+        serverPlayer.verticalCollisionBelow = true;
+        serverPlayer.fallDistance = 0.0F;
     }
 
     /** True while the worn boots should ignore lava damage; sneaking explicitly opts back into normal lava behavior. */
@@ -123,12 +55,12 @@ public final class LavaWalkerManager {
      * rather than onto an arbitrary block halfway down. Above lava only empty (air-like) space may be crossed.
      */
     public static int findLavaSupportY(Player player) {
-        if (!(player.level instanceof ServerLevel level)) return NO_SUPPORT;
+        if (!(player.level instanceof net.minecraft.server.level.ServerLevel level)) return NO_SUPPORT;
         int x = player.getBlockX();
         int z = player.getBlockZ();
         int startY = player.getBlockY();
         if (player.getY() - startY < 0.05) startY = player.getBlockY() - 1;
-        BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos(x, startY, z);
+        net.minecraft.core.BlockPos.MutableBlockPos pos = new net.minecraft.core.BlockPos.MutableBlockPos(x, startY, z);
         if (level.getFluidState(pos).is(FluidTags.LAVA)) {
             int topY = startY;
             while (topY + 1 < level.getMaxBuildHeight()) {
@@ -150,31 +82,8 @@ public final class LavaWalkerManager {
         return NO_SUPPORT;
     }
 
-    private static void stop(ServerPlayer player, State state, boolean restoreClientBlocks) {
-        if (state == null) return;
-        STATES.remove(player.getUUID(), state);
-        if (!restoreClientBlocks || player.connection == null || player.level != state.level) return;
-        for (BlockPos pos : state.fakeBlocks) {
-            player.connection.send(new ClientboundBlockUpdatePacket(pos, state.level.getBlockState(pos)));
-        }
-        state.fakeBlocks.clear();
-    }
+    /** No per-player client state or ghost blocks remain to clean up on logout, dimension changes or server stop. */
+    public static void discard(Player player) {}
 
-    public static void discard(Player player) {
-        State state = STATES.get(player.getUUID());
-        if (state == null) return;
-        // Death is the important case here: the player stays in the same client world at the death screen, so restore
-        // the real lava under them just as for any other deactivation. Across dimensions stop() sees the level differ
-        // and only forgets the state, because the client world has already been rebuilt.
-        if (player instanceof ServerPlayer serverPlayer) {
-            stop(serverPlayer, state, true);
-        } else {
-            STATES.remove(player.getUUID(), state);
-            state.fakeBlocks.clear();
-        }
-    }
-
-    public static void clearAll() {
-        STATES.clear();
-    }
+    public static void clearAll() {}
 }

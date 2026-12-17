@@ -26,6 +26,8 @@ public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implem
     // Stored on the chestplate rather than the player so the state travels with the armor and, more importantly, is
     // synchronized as part of the item stack. The client-side canElytraFly check can then see a disabled wing immediately.
     private static final ResourceLocation DISABLED_TAG = TinkersCataclysm.id("scorching_atmosphere_disabled");
+    /** Marks creative mayfly temporarily handed back so the worn elytra gets the jump key instead of double-jump flight. */
+    private static final String CREATIVE_FLIGHT_SUPPRESSED = "tinkers_cataclysm:scorching_suppressed_creative_flight";
 
     @Override
     public void addVolatileData(ToolRebuildContext context, int level, ModDataNBT volatileData) {
@@ -60,6 +62,39 @@ public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implem
         return isEnabled(ToolStack.from(chest));
     }
 
+    /**
+     * Creative mode gives jump to double-tap flight before elytra, which is why the wing only worked immediately after
+     * joining before the ability packet arrived. While an enabled Scorching chestplate is worn, temporarily remove only
+     * creative mayfly/flying so the ordinary jump key can open the elytra. Disabling or removing it restores mayfly.
+     * Survival and other flight sources are untouched.
+     */
+    public static void syncCreativeFlight(ServerPlayer player) {
+        boolean suppress = player.isCreative() && isWornWingEnabled(player);
+        boolean suppressed = player.getPersistentData().getBoolean(CREATIVE_FLIGHT_SUPPRESSED);
+        if (suppress) {
+            if (!suppressed) player.getPersistentData().putBoolean(CREATIVE_FLIGHT_SUPPRESSED, true);
+            if (player.getAbilities().mayfly || player.getAbilities().flying) {
+                player.getAbilities().mayfly = false;
+                player.getAbilities().flying = false;
+                player.onUpdateAbilities();
+            }
+        } else if (suppressed) {
+            player.getPersistentData().remove(CREATIVE_FLIGHT_SUPPRESSED);
+            if (player.isCreative()) {
+                player.getAbilities().mayfly = true;
+                player.getAbilities().flying = false;
+                player.onUpdateAbilities();
+            }
+        }
+    }
+
+    private static boolean isWornWingEnabled(ServerPlayer player) {
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        if (ModifierUtil.getModifierLevel(chest, Modifiers.SCORCHING_ATMOSPHERE_ID) <= 0) return false;
+        ToolStack tool = ToolStack.from(chest);
+        return !tool.isBroken() && isEnabled(tool);
+    }
+
     /** Called on the server when Tinkers handles a fresh press of its leggings-interact key (see InteractionHandlerMixin). */
     public static void toggle(ServerPlayer player) {
         ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
@@ -70,14 +105,16 @@ public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implem
         // Re-run the normal Tinkers rebuild: it derives tic_volatile_data from persistent data, so ELYTRA is added or
         // removed in exactly the same field ModifiableArmorItem.canElytraFly reads on the client.
         tool.rebuildStats();
-        tool.updateStack(chest);
-        player.setItemSlot(EquipmentSlot.CHEST, chest);
-        // NBT was changed in place on the server; explicitly push the armor slot so the owner's local canElytraFly
-        // predicate and its flight prediction change on the same tick as the server-side state.
-        player.inventoryMenu.broadcastChanges();
+        ItemStack rebuiltChest = tool.updateStack(chest);
+        player.setItemSlot(EquipmentSlot.CHEST, rebuiltChest);
+        // Rebuilding replaces the volatile-data compound. Send the complete inventory snapshot (normally a click-event
+        // broadcast misses nothing, but the full snapshot also covers an open container) so the owner's local
+        // canElytraFly predicate switches on the exact same tick as the server-side state.
+        if (player.connection != null) player.inventoryMenu.sendAllDataToRemote();
         if (player.containerMenu != player.inventoryMenu) {
             player.containerMenu.broadcastChanges();
         }
+        syncCreativeFlight(player);
         player.displayClientMessage(new TranslatableComponent(
                 enabled ? "message.tinkers_cataclysm.scorching_atmosphere.enabled" : "message.tinkers_cataclysm.scorching_atmosphere.disabled"
         ), true);

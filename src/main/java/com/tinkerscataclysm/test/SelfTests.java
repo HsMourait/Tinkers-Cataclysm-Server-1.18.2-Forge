@@ -160,6 +160,8 @@ public final class SelfTests {
         for (String key : data.getAllKeys().toArray(new String[0])) data.remove(key);
         for (EquipmentSlot slot : EquipmentSlot.values()) fake.setItemSlot(slot, ItemStack.EMPTY);
         fake.setGameMode(GameType.SURVIVAL);
+        fake.getAbilities().mayfly = false;
+        fake.getAbilities().flying = false;
         fake.getCooldowns().removeCooldown(TinkerTools.sword.get());
         fake.getCooldowns().removeCooldown(TinkerTools.pickaxe.get());
         for (ArmorSlotType type : ArmorSlotType.values()) fake.getCooldowns().removeCooldown(TinkerTools.plateArmor.get(type).asItem());
@@ -956,12 +958,22 @@ public final class SelfTests {
         check(ScorchingAtmosphereModifier.isEnabled(fake), "Scorching Atmosphere should default to enabled");
         check(!modifier.elytraFlightTick(tool, entry, fake, 1), "enabled state should keep flying");
         check(chest.getItem().canElytraFly(chest, fake), "volatile ELYTRA flag missing; armor cannot start elytra flight");
+        // In Creative, vanilla gives jump to double-tap flight before elytra. Enabled Scorching must hand the jump key
+        // to the wing by temporarily clearing mayfly/flying; disabling it must give creative mayfly back.
+        fake.setGameMode(GameType.CREATIVE);
+        fake.getAbilities().mayfly = true;
+        fake.getAbilities().flying = true;
+        ScorchingAtmosphereModifier.syncCreativeFlight(fake);
+        check(!fake.getAbilities().mayfly && !fake.getAbilities().flying, "enabled Scorching did not yield creative flight to the elytra");
+        check(chest.getItem().canElytraFly(chest, fake), "creative handoff lost the ELYTRA flag needed to start the wing");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the armor-interact call");
         check(!ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere off");
         check(!chest.getItem().canElytraFly(chest, fake), "disabled wing still exposes ELYTRA to the client-side canElytraFly check");
+        check(fake.getAbilities().mayfly && !fake.getAbilities().flying, "disabling Scorching did not restore creative mayfly");
         check(modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 2), "disabled state should stop flying");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the second armor-interact call");
         check(ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere back on");
+        check(!fake.getAbilities().mayfly && !fake.getAbilities().flying, "re-enabling Scorching in creative did not hand jump back to the wing");
         check(chest.getItem().canElytraFly(chest, fake), "re-enabled wing did not restore the ELYTRA flag");
         check(!modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 3), "re-enabled state should keep flying");
         resetPlayer(fake);

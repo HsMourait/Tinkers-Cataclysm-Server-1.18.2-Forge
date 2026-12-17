@@ -6,6 +6,7 @@ import com.tinkerscataclysm.logic.LavaWalkerManager;
 import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.modifiers.MoltenFlameModifier;
+import com.tinkerscataclysm.modifiers.ScorchingAtmosphereModifier;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
@@ -86,6 +87,7 @@ public final class CombatEvents {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
+            if (event.player instanceof ServerPlayer serverPlayer) ScorchingAtmosphereModifier.syncCreativeFlight(serverPlayer);
             LavaWalkerManager.tick(event.player);
             UnburnedSoulModifier.tickCharging(event.player);
             SoulSigilManager.tickPlayer(event.player);
