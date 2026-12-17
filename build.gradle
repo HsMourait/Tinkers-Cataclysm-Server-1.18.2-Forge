@@ -115,3 +115,9 @@ idea {
         downloadJavadoc = true
     }
 }
+
+// Forward the launcher console's stdin to the forked server JVM so vanilla server commands (op, list, stop, ...)
+// can be typed directly into the start-test-server.bat window.
+tasks.withType(JavaExec).configureEach {
+    standardInput = System.in
+}
