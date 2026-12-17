@@ -5,7 +5,7 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.protocol.game.ClientboundSetEntityMotionPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -33,6 +33,8 @@ import slimeknights.tconstruct.library.tools.nbt.ModDataNBT;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 import java.util.UUID;
+import java.util.EnumSet;
+import java.util.Set;
 
 /**
  * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). The first 0.5 seconds do not count.
@@ -50,6 +52,8 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
     private static final String ANCHOR_X = "tinkers_cataclysm:unburned_soul_anchor_x";
     private static final String ANCHOR_Y = "tinkers_cataclysm:unburned_soul_anchor_y";
     private static final String ANCHOR_Z = "tinkers_cataclysm:unburned_soul_anchor_z";
+    private static final Set<ClientboundPlayerPositionPacket.RelativeArgument> KEEP_CLIENT_ROTATION =
+            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT);
 
     @Override
     public InteractionResult onToolUse(IToolStackView tool, ModifierEntry modifier, Player player, InteractionHand hand, InteractionSource source) {
@@ -159,8 +163,9 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
 
     /**
      * Called both from onUsingTick and every server player tick. Tinkers/vanilla movement is client-predicted, so besides
-     * syncing zero movement speed we also hold the player at the recorded anchor by server teleport if any movement
-     * (including a jump or knockback) slips through. The anchor is exact, so the height cannot drift while charging.
+     * syncing zero movement speed we hold the player at the anchor only if some movement (a jump or knockback) actually
+     * slips through. Corrections mark both rotation components relative with zero deltas, so the client's current view
+     * is never snapped back; walking normally produces no correction packets at all because the attribute is already 0.
      */
     public static void tickChargeLock(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
@@ -174,16 +179,14 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         double anchorY = data.getDouble(ANCHOR_Y);
         double anchorZ = data.getDouble(ANCHOR_Z);
         serverPlayer.setDeltaMovement(Vec3.ZERO);
-        if (serverPlayer.connection != null) {
-            serverPlayer.connection.send(new ClientboundSetEntityMotionPacket(serverPlayer.getId(), Vec3.ZERO));
-        }
         double dx = serverPlayer.getX() - anchorX;
         double dy = serverPlayer.getY() - anchorY;
         double dz = serverPlayer.getZ() - anchorZ;
         if (dx * dx + dy * dy + dz * dz > 1.0E-8) {
             serverPlayer.fallDistance = 0.0f;
             if (serverPlayer.connection != null) {
-                serverPlayer.connection.teleport(anchorX, anchorY, anchorZ, serverPlayer.getYRot(), serverPlayer.getXRot());
+                // Passing the server's current rotation with relative flags makes the packet's yaw/pitch deltas zero.
+                serverPlayer.connection.teleport(anchorX, anchorY, anchorZ, serverPlayer.getYRot(), serverPlayer.getXRot(), KEEP_CLIENT_ROTATION);
             }
             // FakePlayer's dummy connection ignores teleport; real connections set the position in teleport(). Keeping the
             // server-side move here also covers that dummy handler and is harmless for a real player.

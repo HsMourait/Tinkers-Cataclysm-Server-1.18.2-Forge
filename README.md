@@ -40,13 +40,14 @@
 - `assets/tinkers_cataclysm/tinkering/materials/ignitium.json`：`grey_to_sprite` 材质生成配置、`metal` 回退与 `FC9600` 回退染色、发光 10。
 - `assets/tinkers_cataclysm/textures/item/materials/generator/ignitium_{crust,ember,blaze}.png`：3 张 32×32 原创程序化调色板素材。
 - `assets/tconstruct/textures/item/tool/**`：由匠魂 3.7.2 灰度部件模板生成的 120 张腾炎专属 PNG（`_tinkers_cataclysm_ignitium.png` 后缀，16×16 或 32×32）。
+- `assets/minecraft/shaders/core/rendertype_beacon_beam.fsh`：原版光束着色器的无雾化覆盖。灾变魂焰法阵复用了这个着色器，默认版本会按距离/雾混色导致青蓝色时淡时亮；资源包版本去掉 `linear_fog`，让法阵颜色稳定。该覆盖仅在启用本可选资源包时生效，也会让原版信标等使用同一着色器的光束不再随距离淡入雾色。
 - `pack.mcmeta`（资源包格式 8，1.18.2）与 `pack.png`；没有代码，也没有旧的流体贴图。
 
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
 resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.2.zip
-resource-pack-sha1=6921a888a707a8be7930db1e62de387422e3fd07
+resource-pack-sha1=e43eac7d153a14387a4eb5762a999319181c1de0
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
 ```
@@ -158,7 +159,7 @@ require-resource-pack=true
 ### 未焚之魂
 
 - 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力期间在脚下生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）法阵**，半径从 1.2 随蓄力线性长到 3.5。它处于原版实体的主动伤害阶段（`waitTime=0`、`duration=Integer.MAX_VALUE`），会按灾变自身逻辑持续对范围内的敌人结算伤害并施加炽热烙印；不是纯视觉粒子。
-- 蓄力开始即固定玩家位置与高度：给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 的根属性修改器，并记录初始 `(x,y,z)` 锚点；每 tick 清除速度、向该玩家发送零速度并在他因跳跃、击退等离开锚点时由服务端传送回原坐标。松开、取消、死亡、退出、换维度或关服时移除修改器并清除锚点，不把减速/冻结带入后续状态。
+- 蓄力开始即固定玩家位置与高度：给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 的根属性修改器，并记录初始 `(x,y,z)` 锚点。正常按住方向键时仅靠同步到客户端的零移速停止水平移动，**不再每 tick 发送零速度或传送包**，鼠标转动视角完全不受影响；只有跳跃、击退等实际越过锚点时，服务端才把坐标拉回，并且位置包同时把 `Y_ROT`/`X_ROT` 标为相对、旋转差传 0，保留客户端当前朝向，不会把视角拉回旧角度。松开、取消、死亡、退出、换维度或关服时移除修改器并清除锚点，不把冻结带入后续状态。
 - 每次进入蓄力、无论蓄力是否达到 0.5 秒，结束时都给该工具施加 **200 tick（10 秒）**的冷却；冷却期间右键不会开始蓄力。只有达到 0.5 秒的释放才触发下方原生爆炸与后续暴击强化。
 - 蓄力期间 Forge `LivingHurtEvent` 在任何防护计算前把受到的伤害乘以 0.5。
 - 松开时至少蓄力 10 tick（0.5 秒）才触发；不足 0.5 秒会撤掉法阵，但不爆炸、不进入强化状态。
@@ -195,7 +196,7 @@ require-resource-pack=true
 ### 数据与视觉校验
 
 - 11 个自有配方（10 个强化 + 1 个材料映射）的材料、数量、槽位、适用条件、最高等级均通过解析核对；确认材料为 1 级、可制作、六类属性与特性完整，12 个显示占位成功加载，无客户端源码、自有流体或冶炼配方残留。
-- 资源包通过格式、双语全文、生成配置与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；成品 zip 内容与 `resourcepack/` 逐字节一致。
+- 资源包通过格式、双语全文、生成配置、法阵无雾化着色器与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；`rendertype_beacon_beam.fsh` 存在且不包含雾化混合；成品 zip 内容与 `resourcepack/` 逐字节一致。
 - 材质生成算法经过对照：按同一步骤重算匠魂自带的 120 张皇后史莱姆成品，逐像素 120/120 完全一致；预览中的组装与单件样图即由本次生成的腾炎 PNG 制作。
 
 ### 专用服务端与 RCON 自检
@@ -219,10 +220,10 @@ require-resource-pack=true
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.2.jar` | 98250 | SHA-256 `0d864d63eacc6068345f36b0071f355cee2235ce473d3538824bc05e8b2e294a` |
-| `tinkers_cataclysm-server-resources-0.2.2.zip` | 81374 | SHA-256 `5b3bd8f9ff4919c23a0483c9690a66f3c0a6e13438a8f515d38b3daba6861a10`；SHA-1 `6921a888a707a8be7930db1e62de387422e3fd07` |
+| `tinkers_cataclysm-0.2.2.jar` | 98444 | SHA-256 `9aacd6b7d6183a4afd1d01c8ed8b91507605d0d7a638455b71afd283a45cd93c` |
+| `tinkers_cataclysm-server-resources-0.2.2.zip` | 82159 | SHA-256 `7c0f9ec2e8aa1162dc4f74b8c045cd96a59f186dfb0ef9c7aa0f71c521546d83`；SHA-1 `e43eac7d153a14387a4eb5762a999319181c1de0` |
 
-发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次特性修复只改了服务端 Java、熔岩行者配方与文档，可选资源包的校验值未变。
+发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次改动同时更新了服务端 Java 与可选显示资源包（新增法阵无雾化着色器），请同步替换客户端使用的资源包。
 
 ### 仓库目录
 

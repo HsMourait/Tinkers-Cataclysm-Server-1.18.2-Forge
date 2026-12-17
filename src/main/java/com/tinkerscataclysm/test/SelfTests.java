@@ -515,11 +515,12 @@ public final class SelfTests {
             check(use.consumesAction(), "right-click charge did not start");
             check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "charging did not zero the player's movement speed");
-            fake.moveTo(anchorX + 1.0, anchorY + 0.7, anchorZ - 0.4, fake.getYRot(), fake.getXRot());
+            fake.moveTo(anchorX + 1.0, anchorY + 0.7, anchorZ - 0.4, 37.5f, 18.25f);
             fake.setDeltaMovement(0.4, 0.3, 0.2);
             UnburnedSoulModifier.tickChargeLock(fake);
             check(fake.distanceToSqr(anchorX, anchorY, anchorZ) < 1.0E-8, "charging player moved away from the root anchor or changed height");
             check(fake.getDeltaMovement().lengthSqr() < 1.0E-10, "charging player retained motion after the root tick");
+            check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "anchor correction changed the player's look rotation");
             tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
             modifier.onUsingTick(tool, entry, fake, 0);
             check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm flame sigil");
