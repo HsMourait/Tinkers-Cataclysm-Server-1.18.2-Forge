@@ -1,0 +1,117 @@
+plugins {
+    id 'idea'
+    id 'java-library'
+    id 'net.neoforged.moddev.legacyforge' version '2.0.148'
+}
+
+version = mod_version
+group = mod_group_id
+
+base {
+    archivesName = mod_id
+}
+
+// Keep Forge's Maven repository first so legacy MCP metadata matches Forge 40.3.0.
+repositories {
+    maven {
+        name = 'LocalModJars'
+        url = uri("$projectDir/local-mods")
+    }
+    def forgeRepo = repositories.findByName('MinecraftForge')
+    if (forgeRepo != null) {
+        repositories.remove(forgeRepo)
+        repositories.add(0, forgeRepo)
+    }
+}
+
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+legacyForge {
+    version = project.minecraft_version + '-' + project.forge_version
+
+    runs {
+        client {
+            client()
+        }
+        server {
+            server()
+            programArgument '--nogui'
+            // Dev runs use class directories, not the final jar manifest. Mirror its MixinConfigs entry here.
+            programArgument '--mixin.config'
+            programArgument "${mod_id}.mixins.json"
+        }
+        configureEach {
+            systemProperty 'forge.logging.markers', 'REGISTRIES'
+            logLevel = org.slf4j.event.Level.INFO
+        }
+    }
+
+    mods {
+        "${mod_id}" {
+            sourceSet(sourceSets.main)
+        }
+    }
+}
+
+dependencies {
+    // Runtime dependency jars are supplied by the modpack; the local Maven repo mirrors them for MDG's remapping.
+    modImplementation 'local.mods:mantle:1.18.2-1.9.54'
+    modImplementation 'local.mods:tconstruct:1.18.2-3.7.2.167'
+    modImplementation 'local.mods:cataclysm:1.18.2-0.51'
+    // Citadel is Cataclysm's own mandatory runtime dependency; this mod does not reference it directly.
+    modRuntimeOnly 'local.mods:citadel:1.18.2-1.11.3'
+}
+
+processResources {
+    var replaceProperties = [
+            minecraft_version      : minecraft_version,
+            minecraft_version_range: minecraft_version_range,
+            forge_version          : forge_version,
+            forge_version_range    : forge_version_range,
+            loader_version_range   : loader_version_range,
+            mod_id                 : mod_id,
+            mod_name               : mod_name,
+            mod_license            : mod_license,
+            mod_version            : mod_version,
+            mod_authors            : mod_authors,
+            mod_description        : mod_description,
+    ]
+    inputs.properties replaceProperties
+    filteringCharset = 'UTF-8'
+    filesMatching('META-INF/mods.toml') {
+        expand replaceProperties
+    }
+}
+
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.release = 17
+}
+
+
+jar {
+    manifest {
+        // Forge/ModLauncher reads this manifest entry and applies the server-side bridge Mixin.
+        attributes 'MixinConfigs': "${mod_id}.mixins.json"
+    }
+}
+
+// Strict server-only mod jar: clients install the normal dependencies and, optionally, this server resource pack.
+tasks.register('serverResourcePack', Zip) {
+    group = 'build'
+    description = 'Packages material rendering metadata and bilingual text for clients that do not install the mod jar'
+    archiveBaseName = "${mod_id}-server-resources"
+    archiveVersion = mod_version
+    destinationDirectory = layout.buildDirectory.dir('libs')
+    from('resourcepack')
+}
+
+tasks.named('assemble') {
+    dependsOn 'serverResourcePack'
+}
+idea {
+    module {
+        downloadSources = true
+        downloadJavadoc = true
+    }
+}

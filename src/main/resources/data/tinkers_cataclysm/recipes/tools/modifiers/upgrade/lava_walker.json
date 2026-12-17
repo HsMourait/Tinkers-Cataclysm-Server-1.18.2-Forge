@@ -1,0 +1,28 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:ignitium_boots"
+    },
+    {
+      "item": "minecraft:phantom_membrane",
+      "amount_needed": 8
+    },
+    {
+      "item": "minecraft:netherite_scrap",
+      "amount_needed": 8
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/armor/leggings"
+  },
+  "slots": {
+    "upgrades": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:lava_walker",
+    "level": 1
+  },
+  "max_level": 1
+}

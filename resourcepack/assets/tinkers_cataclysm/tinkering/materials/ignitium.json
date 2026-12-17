@@ -1,0 +1,54 @@
+{
+  "fallbacks": [
+    "metal"
+  ],
+  "color": "FC9600",
+  "luminosity": 10,
+  "generator": {
+    "transformer": {
+      "type": "tconstruct:grey_to_sprite",
+      "palette": [
+        {
+          "grey": 0,
+          "color": "FF000000"
+        },
+        {
+          "grey": 63,
+          "color": "FFC8C8C8",
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_crust"
+        },
+        {
+          "grey": 102,
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_crust"
+        },
+        {
+          "grey": 140,
+          "color": "FFE1E1E1",
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_ember"
+        },
+        {
+          "grey": 178,
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_ember"
+        },
+        {
+          "grey": 216,
+          "color": "FFE1E1E1",
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_blaze"
+        },
+        {
+          "grey": 255,
+          "path": "tinkers_cataclysm:item/materials/generator/ignitium_blaze"
+        }
+      ]
+    },
+    "supportedStats": [
+      "tconstruct:head",
+      "tconstruct:handle",
+      "tconstruct:extra",
+      "tconstruct:repair_kit",
+      "tconstruct:limb",
+      "tconstruct:grip"
+    ],
+    "ignoreMaterialStats": false
+  }
+}

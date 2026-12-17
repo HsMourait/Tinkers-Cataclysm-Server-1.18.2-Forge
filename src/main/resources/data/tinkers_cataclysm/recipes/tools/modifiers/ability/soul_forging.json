@@ -1,0 +1,32 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:infernal_forge"
+    },
+    {
+      "item": "minecraft:iron_block"
+    },
+    {
+      "item": "minecraft:gold_block"
+    },
+    {
+      "item": "minecraft:copper_block"
+    },
+    {
+      "item": "minecraft:netherite_block"
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/interactable/right"
+  },
+  "slots": {
+    "abilities": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:soul_forging",
+    "level": 1
+  },
+  "max_level": 1
+}

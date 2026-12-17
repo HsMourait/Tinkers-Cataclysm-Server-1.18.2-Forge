@@ -1,0 +1,15 @@
+# Gradle / build output
+/build/
+/.gradle/
+/*.iml
+/.idea/
+
+# Local runtime and test worlds
+/run/
+
+# Third-party dependency jars supplied locally (not redistributed)
+/local-mods/
+
+# Local development and verification helpers (not part of the mod)
+/tools/
+/verification/

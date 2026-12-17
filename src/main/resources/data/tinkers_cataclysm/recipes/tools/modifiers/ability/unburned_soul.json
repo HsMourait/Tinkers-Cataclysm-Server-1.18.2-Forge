@@ -1,0 +1,26 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:ignitium_ingot"
+    },
+    {
+      "item": "cataclysm:the_incinerator"
+    },
+    {
+      "item": "cataclysm:bulwark_of_the_flame"
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/melee/primary"
+  },
+  "slots": {
+    "abilities": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:unburned_soul",
+    "level": 1
+  },
+  "max_level": 1
+}

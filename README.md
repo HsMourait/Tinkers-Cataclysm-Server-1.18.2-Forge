@@ -1,0 +1,230 @@
+# Tinkers' Cataclysm — Server 0.2.0
+
+为 **Minecraft 1.18.2 / Forge 40.3.0** 制作的匠魂 3 × 灾变兼容模组的**仅服务端版**。服务端安装本模组，客户端只安装原有的匠魂 / 灾变依赖，不需要、也不应安装 `tinkers_cataclysm`。
+
+本目录从双端原版工程的 `0.2.0` 基线逐文件镜像而来（镜像时 251 个文件哈希完全一致），之后只在本目录进行服务端改造；原目录保留为双端版 `0.2.0`。
+
+> **同 modId 提醒**：两个版本的 modId 都是 `tinkers_cataclysm`，不要同时安装。从旧版升级时，先备份世界；本服务端版不提供旧版自建流体的注册项。
+
+## 交付物与安装
+
+| 用途 | 路径 |
+|---|---|
+| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.0.jar` |
+| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.0.zip` |
+
+![腾炎材质预览](docs/ignitium-material-preview.png)
+
+构建：`gradlew.bat clean build`（JDK 17；依赖已缓存时可加 `--offline`）。编译需要 `local-mods/` 中存在依赖表中四个模组的开发 jar；该目录是本地 Maven 依赖仓库，属于第三方内容，不纳入版本控制。发布 jar 只包含服务端逻辑、数据、Mixin 桥接与自检命令，不包含客户端 Java 类、`assets/` 资源、流体、方块或物品注册。
+
+| 组件 | 版本 | 放在哪一侧 |
+|---|---|---|
+| Minecraft / Forge | 1.18.2 / 40.3.0 | 双端 |
+| Tinkers' Construct | 3.7.2.167 | 双端 |
+| Mantle | 1.9.54 | 双端 |
+| L_Ender's Cataclysm | 0.51（1.18.2） | 双端 |
+| Citadel | 1.11.3（本次开发验证版本） | 双端 |
+| `tinkers_cataclysm-0.2.0.jar` | 0.2.0 服务端版 | **仅服务端** |
+
+- 服务端：将上表 jar 与依赖放入服务端 `mods/`。不要放旧的 1.0.0 双端 jar，也不要同时放原目录的双端版 0.2.0 jar。
+- 客户端：安装 Forge、Mantle、Tinkers' Construct、Cataclysm（及其 Citadel）即可；**不要在客户端放 `tinkers_cataclysm`**。
+- 旧 1.0.0 世界的存档曾登记过 `molten_ignitium` 流体、流体方块与桶；服务端版有意不注册这些条目，Forge 首次载入会报告缺失注册项并尝试移除（本次在复制的旧世界上实际观察到）。请先备份，不要把本版当作可无损回退旧流体的升级。
+
+## 客户端显示与可选资源包
+
+服务端版不注册新注册表对象、不注册自定义网络通道，也不做任何客户端渲染。战斗与强化逻辑在服务端执行；原生粒子、音效、动作栏消息、Tinkers 的工具提示与同步仍由服务端下发。
+
+资源包是**让未装本模组的客户端获得完整显示**的配套文件，不是进服所必需的代码：
+
+- `assets/tinkers_cataclysm/lang/zh_cn.json`、`en_us.json`：材料名、12 个强化/特性的名称与说明、动作栏提示。
+- `assets/tinkers_cataclysm/tinkering/materials/ignitium.json`：`grey_to_sprite` 材质生成配置、`metal` 回退与 `FC9600` 回退染色、发光 10。
+- `assets/tinkers_cataclysm/textures/item/materials/generator/ignitium_{crust,ember,blaze}.png`：3 张 32×32 原创程序化调色板素材。
+- `assets/tconstruct/textures/item/tool/**`：由匠魂 3.7.2 灰度部件模板生成的 120 张腾炎专属 PNG（`_tinkers_cataclysm_ignitium.png` 后缀，16×16 或 32×32）。
+- `pack.mcmeta`（资源包格式 8，1.18.2）与 `pack.png`；没有代码，也没有旧的流体贴图。
+
+手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
+
+```properties
+resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.0.zip
+resource-pack-sha1=6921a888a707a8be7930db1e62de387422e3fd07
+resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
+require-resource-pack=true
+```
+
+不装载资源包时，服务端玩法不受影响，但未安装本模组的客户端可能显示原始翻译键、缺少说明或材料回退贴图不完整；Tinkers 不会把资源包素材自动推送给客户端。`require-resource-pack` 可按服务器需要关闭。
+
+### 未安装本模组客户端的强化显示如何工作
+
+- 12 个强化/特性仍由服务端 Java 静态注册并执行，服务端 `ModifierManager.getValue(id)` 始终得到真正的行为类。
+- 同时提供 12 个**仅用于显示**的 Tinkers 数据驱动占位（`data/tinkers_cataclysm/tinkering/modifiers/*.json`）：`tconstruct:composable`、空行为效果；必须带一个无害的 `tconstruct:rarity`（`common`）模块，因为 Tinkers 的 composable 加载器不允许 `modules: []`。12 个 ID = 10 个可添加强化 + 2 个材料特性；其中只有可升到 5 级的 `void_erosion` 使用 `default` 以显示罗马数字等级，其余 11 个使用 `single_level`。
+- 服务端静态注册优先级高于动态占位，因此服务端不会执行占位效果。Tinkers 的数据包同步会把这些动态占位下发给客户端；客户端用它们显示名称、层级与说明，而实际伤害/防护/交互仍由服务端行为类负责。
+
+## 材料：腾炎（Ignitium）
+
+- 材料 ID：`tinkers_cataclysm:ignitium`；原料沿用灾变的 `cataclysm:ignitium_ingot`（本地旧版汉化叫“焰魔锭”；本模组按需求称“腾炎”）。
+- **不熔融、不浇筑、无自有流体/桶**：已删除熔融腾炎流体、桶、方块、Forge/匠魂流体标签、材料熔化/浇筑配方与全部冶炼炉配方。
+- **一级、可制作材料**：材料定义为 `craftable: true`、`tier: 1`、`sortOrder: 110`、`hidden: false`。这里的 `tier` 是匠魂材料定义等级；头部属性中的采掘等级仍沿用原数值 `minecraft:diamond`。
+- 原料识别由 `tconstruct:material` 配方完成：`cataclysm:ignitium_ingot` 1 个 = 1 材料单位；`value: 1, needed: 1`。
+- **部件制作台直接操作**：在部件制作台的材料格放腾炎锭、模板格放通用模板，选用下列匠魂内置通用图案即可直接制作对应腾炎部件。制作消耗完全沿用匠魂 3.7.2 的标准图案成本（本材料 1 单位 = 1 锭）：
+
+| 部件 | 消耗（腾炎锭） | 使用的材料属性 |
+|---|---:|---|
+| 镐头 `pick_head` | 2 | 头部 |
+| 小斧头 `small_axe_head` | 2 | 头部 |
+| 板斧头 `broad_axe_head` | 8 | 头部 |
+| 锤头 `hammer_head` | 8 | 头部 |
+| 小刀刃 `small_blade` | 2 | 头部 |
+| 宽刃 `broad_blade` | 8 | 头部 |
+| 圆板 `round_plate` | 2 | 头部 |
+| 大板 `large_plate` | 4 | 头部 |
+| 工具手柄 `tool_handle` | 1 | 手柄 |
+| 坚韧手柄 `tough_handle` | 3 | 手柄 |
+| 工具绑定结 `tool_binding` | 1 | 附加 |
+| 修复套件 `repair_kit` | 2 | 修复套件 |
+| 弓臂 `bow_limb` | 2 | 弓臂 |
+| 弓把 `bow_grip` | 2 | 弓把 |
+
+共 14 种可用图案。`bowstring` 不可用，因为本材料未定义弓弦（Bowstring）属性；这是匠魂对部件属性类型的正常过滤。
+
+材料属性（数值与服务端版之前保持一致）：
+
+- 头部：1600 耐久、8.5 采掘速度、3.75 攻击、钻石采掘等级。
+- 手柄：1.15 耐久倍率、1.05 采掘/攻击速度、1.05 攻击伤害。
+- 弓臂：1300 耐久、+0.10 拉弓速度、+0.10 初速度、+0.05 精度。
+- 弓把：1.15 耐久倍率、+0.05 精度、3.0 近战攻击。
+- 修复套件：420 耐久；附加：空属性（供绑定结等通用配方使用）。
+- 特性分布：**炽魂**在 `tconstruct:head`/`tconstruct:limb`；**狂躁**在 `tconstruct:handle`/`tconstruct:grip`。
+- 外观：原先的单一橙红染色升级为三阶 `grey_to_sprite` 静态渐变/高光材质，保留 `metal` 回退；发光 10。详见下节。
+
+### 外观：静态渐变、暗红硬壳与亮金高光
+
+- `ignitium.json` 的 `generator` 使用 `tconstruct:grey_to_sprite`；`supportedStats` 仍为头部、手柄、附加、修复套件、弓臂、弓把六类。该配置用于生成静态 PNG，不是运行时 GLSL 着色器。
+- 三张 32×32 原创调色板素材分别对应匠魂灰度模板的三组明暗带：
+  - `ignitium_crust`（灰度 63/102）：近黑酒红硬壳，夹少量赤红/暗橙灼热裂纹；
+  - `ignitium_ember`（灰度 140/178）：焦红、铜橙到热橙的熔体主体；
+  - `ignitium_blaze`（灰度 216/255）：亮金、鲜黄到白金色的高光与熔金火线。
+- 色系取自原版灾变腾炎锭的暗酒红边缘、焦橙/炽橙主体和白热亮黄高光，但三张生成素材及 120 张部件贴图为本次原创程序化绘制，没有把原版贴图装进资源包。
+- 装入资源包时，客户端会优先找到每个部件/工具槽位的 `*_tinkers_cataclysm_ignitium.png` 并直接显示该彩色贴图，不再对整件工具进行单一颜色乘法；`FC9600` 的 `metal` 染色仅是没有专属贴图时的回退。
+- 这些贴图全部是**静态**的；没有逐帧色相循环、时间动画或客户端代码。预览图位于 `docs/ignitium-material-preview.png`（右上角仅作对照的腾炎锭缩略图来自本地灾变 jar，仅用于展示，不随资源包分发）。
+- 设计对应关系：暗酒红硬壳负责阴影与包边，赤橙熔体负责大面积主体，亮金/白热色负责刀锋与高光；因此会随匠魂部件模板的明暗分区显出多段渐变，观感接近腾炎锭的暗红轮廓与热金高光。
+
+## 材料特性
+
+| 特性 | 触发位置 | 行为 |
+|---|---|---|
+| **炽魂** | 头部（近战暴击）或弓臂（弓满蓄力命中） | 成功命中后叠加一层灾变 `cataclysm:blazing_brand`：每层 15 秒，最多 5 层（放大器 0–4）。未满蓄力的普通命中不触发。 |
+| **狂躁** | 工具手柄或弓把；仅主手持有 | 生命值严格低于 66% 时力量等级 +1，严格低于 33% 时 +2。无原有力量时分别获得力量 I / II；有原有力量时在其等级上增加并保留原有剩余时间，停止满足条件/卸下/退出后恢复原有效果。 |
+
+## 强化与配方
+
+10 个强化均由匠魂工作台/强化台识别为 `tconstruct:modifier` 配方；`amount_needed` 是每格需要放满的数量，`slots` 是能力/升级槽消耗。
+
+| 强化 | 槽位 | 适用工具 | 材料（按格） |
+|---|---|---|---|
+| **燃烧之血** | 能力 ×1 | 近战主武器与弓 | 腾炎锭×1、附魔金苹果×1、金苹果×32、烈焰棒×64、荧石粉×64 |
+| **未焚之魂** | 能力 ×1 | 仅近战主武器（`tconstruct:modifiable/melee/primary`） | 腾炎锭×1、焚烧者×1、火焰壁垒×1 |
+| **熔铸火焰 I** | 能力 ×1 | 仅匠魂盔甲（四件均可） | 腾炎锭×1、将要熄灭的灰烬×1、下界合金锭×8 |
+| **熔岩明视** | 升级 ×1 | 仅头盔 | 腾炎头盔×1、河豚×1、胡萝卜×1 |
+| **灼伤大气** | 升级 ×1 | 仅胸甲 | 腾炎鞘翅胸甲×1、紫水晶碎片×16、红石×32 |
+| **火环** | 升级 ×1 | 仅护腿 | 腾炎护腿×1、熔岩块×16、烈焰粉×32 |
+| **熔岩行者** | 升级 ×1 | 仅护腿（配方 `tconstruct:modifiable/armor/leggings`，沿用原版） | 腾炎靴子×1、幻翼膜×8、下界合金碎片×8 |
+| **骇人之恶** | 能力 ×1 | 仅头盔 | 恶兽犄角×1、金苹果×1、金胡萝卜×1、金西瓜片×1、下界疣×1 |
+| **灵锻** | 能力 ×1 | 可右键交互的匠魂手持工具 | 炼狱锻锤×1、铁块×1、金块×1、铜块×1、下界合金块×1 |
+| **虚空侵蚀** | 升级 ×1/级，最高 5 级 | 近战主武器 | 每级：虚空核心×1、虚空之颚×24、末影珍珠×16 |
+
+说明：“焚烧者”= `cataclysm:the_incinerator`；“火焰壁垒”= `cataclysm:bulwark_of_the_flame`；“将要熄灭的灰烬”= `cataclysm:burning_ashes`；“腾炎头盔/鞘翅胸甲/护腿/靴子”对应灾变 `ignitium_helmet`、`ignitium_elytra_chestplate`、`ignitium_leggings`、`ignitium_boots`。所有强化保留 `allow_crystal: true`。
+
+## 强化效果与实现
+
+### 战斗与治疗
+
+- **燃烧之血**：近战命中或自己射出的弹射物命中时，若目标已有 `blazing_brand`，攻击者回复 `5 × 烙印层数` 点生命并产生心形粒子。
+- **熔岩明视**：保留攻击烙印效果——佩戴者在近战或远程攻击命中时为目标叠加一层 15 秒的炽热烙印（最多 5 层），内置冷却 200 tick（10 秒）。**不再提供熔岩中的视野雾效**（见“已知边界”）。
+- **火环**：受到有实体来源的攻击时，令攻击者着火 5 秒；每次受击独立掷 20% 概率，触发时为其叠加一层 15 秒的炽热烙印。
+- **虚空侵蚀**：每级使近战攻击额外增加“本次攻击原始基础伤害”的 3%，5 级共 +15%，合并进同一次近战伤害。
+- **骇人之恶**：生命值 ≤ 50% 且不在冷却（350 tick）时，自动对 4 格范围内敌对活体造成 50% 攻击伤害并击退，同时在面前触发不破坏方块的恶兽式爆炸，并获得 10 秒 `cataclysm:monstrous`。
+- **灵锻**：主手右击方块后，对以玩家为中心、包围盒外扩 4 格的活体造成一次攻击伤害并施加炼狱锻锤式震撼；生命值 ≤ 50% 时点燃目标 5 秒并附带火焰粒子。不破坏方块；冷却 80 tick。
+
+### 防御与移动
+
+- **熔铸火焰**：每次有效受击时，先取全身四件盔甲上该强化的总等级 `L`。若此前已有生效窗口（上次受击时设定的 `max = 10 × 上次受击时的 L` tick），本次伤害按 `剩余时间 / max` 的比例减免；随后把窗口重置为 `10 × 当前 L` tick。首次受击只开启窗口，不叠加第二层减伤。该计算在 Forge `LivingHurtEvent` 的 `HIGHEST` 优先级执行，早于匠魂 `MODIFY_HURT`、盔甲值、保护附魔与保护强化。
+- **熔岩行者**：在熔岩表面时取消向下速度并让脚着地，可站立、行走、跳跃而不沉；完全浸入时缓慢上浮。潜行、创造飞行、鞘翅飞行时失效。
+- **灼伤大气**：通过匠魂胸甲的 `ELYTRA` 易变标记开放鞘翅飞行，默认开启。按匠魂护腿交互键（默认 I）切换，状态保存在玩家持久 NBT；关闭时服务端飞行钩子会终止滑翔，重新开启后恢复。
+  - 实现：删掉了客户端按键读取与自定义 `SimpleChannel`。服务端在匠魂原版 `InteractionHandler.startArmorInteract(Player, EquipmentSlot.LEGS, TooltipKey)` 的 `HEAD` 注入一个只对 `ServerPlayer` 生效的服务端 Mixin；该调用由匠魂客户端自己的 `TinkerControlPacket` 到达服务端后触发，不新增任何网络通道。
+  - 限制：匠魂客户端只有在**腿部穿着匠魂护甲**时才会发送其护腿交互包。因此胸甲带灼伤大气但没有穿匠魂护腿时，服务端收不到按键切换；换穿任意匠魂护腿后再按该键即可。
+
+### 未焚之魂
+
+- 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力时每 2 tick 在脚下产生青蓝色魂焰三层法阵（服务端原生粒子），并播放音效。
+- 蓄力期间 Forge `LivingHurtEvent` 在任何防护计算前把受到的伤害乘以 0.5。
+- 松开时至少蓄力 10 tick（0.5 秒）才触发；不足 0.5 秒不爆炸、不进入强化状态。
+- 蓄力比例 `p = clamp(ticks / 200, 0.05, 1.0)`，10 秒后 `p = 1`，继续蓄力不增加效果。
+  - 松开时魂焰爆炸：半径 `1.5 + 3.5p` 格，伤害 `6 + 20p`，不含施放者及盟友；同时播放粒子与音效。
+  - 强化窗口：`40 + 160p` tick；窗口内用该武器每次近战暴击都会在命中目标脚下再引发小范围法阵与爆炸：半径 `1.2 + 1.3p`，伤害 `4 + 12p`。
+- 时间常量集中在 `SoulFlameEffects`。粒子改由服务端 `ServerLevel.sendParticles` 生成，不依赖本模组客户端渲染。
+
+## 服务端版相对双端版的改动清单
+
+| 原双端版内容 | 服务端版处理 |
+|---|---|
+| `ClientEvents.java`（80 行：熔岩雾 `RenderFogEvent`、反射读取匠魂按键、客户端 tick 发包） | 整文件删除；雾效不再提供，按键改由服务端 Mixin 观察匠魂既有调用。 |
+| `ModNetwork.java`（20 行）、`ToggleScorchingMessage.java`（24 行） | 整文件删除，无本模组自定义网络通道/包。 |
+| `ModFluids.java`（23 行：自建流体及自动衍生的流体方块、桶） | 整文件删除；`TinkersCataclysm` 构造器只注册 Tinkers 静态强化。 |
+| 自建流体 blockstate/model、bucket 模型、4 个动画贴图文件、Forge/匠魂流体标签 | 全部从服务端 jar 移除，素材目录整个迁往可选资源包且剔除流体贴图。 |
+| 熔融/浇筑/锭铸模共 5 个配方 | 全部删除；替换为 1 个 `tconstruct:material` 原料映射，材料改为 `craftable: true`、`tier: 1`，由匠魂原版部件制作台配方制作 14 种部件。 |
+| 双端 jar 直接提供 12 个强化文本与材料渲染 | jar 内仅留下 12 个动态显示占位数据；文本/材质渲染迁入可选资源包。 |
+| 默认双端模组校验 | `mods.toml` 的 `[[mods]]` 增加 `displayTest="IGNORE_ALL_VERSION"`，让客户端不要求安装此仅服务端模组。 |
+| 未注册 Mixin | 新增 `com.tinkerscataclysm.mixin.InteractionHandlerMixin` 与 `tinkers_cataclysm.mixins.json`；jar 清单写入 `MixinConfigs`。 |
+
+其余战斗、治疗、防御、移动、材料特性与 10 个强化配方的数值/适用条件保持不变。
+
+## 已知边界
+
+1. **熔岩明视没有熔岩雾效**：原效果是 `EntityViewRenderEvent.RenderFogEvent` 的纯客户端渲染，服务端不能通过原版网络包向未安装本模组的客户端下发等价雾效修改。服务端版只保留“攻击附加炽热烙印（10 秒冷却）”。游戏内中英文文本严格采用用户最终定稿的中文及逐条同步的英文，不追加服务端版注记或其他说明；该限制只在本文档中说明。
+2. **灼伤大气的按键依赖腿部匠魂护甲**：见上；否则不会切换，但默认开启本身及鞘翅飞行钩子仍正常。
+3. **资源包需要部署或客户端手动启用**：未启用时服务端机制仍可玩，但界面文本/材料外观不完整；jar 不会也不能代替客户端资源包。
+4. **旧存档不可无损保留旧流体**：从自建流体的 1.0.0 或双端版升级，需接受 Forge 清理缺失注册项；建议新开世界或先备份。
+5. **本次未在图形客户端内实际连接验收**：专用服务端、Mixin 注入、配方/数据载入、12 个动态显示占位载入与 16 项服务端集成自检已实际验证；材质外观由离线生成的 Tinkers 同格式贴图与预览核对（生成算法对匠魂自带皇后史莱姆 120 张成品逐像素一致），真实客户端握手、动态占位渲染及资源包在游戏内的最终观感仍建议首次上线时实机确认。
+
+## 开发与验证
+
+### 数据与视觉校验
+
+- 11 个自有配方（10 个强化 + 1 个材料映射）的材料、数量、槽位、适用条件、最高等级均通过解析核对；确认材料为 1 级、可制作、六类属性与特性完整，12 个显示占位成功加载，无客户端源码、自有流体或冶炼配方残留。
+- 资源包通过格式、双语全文、生成配置与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；成品 zip 内容与 `resourcepack/` 逐字节一致。
+- 材质生成算法经过对照：按同一步骤重算匠魂自带的 120 张皇后史莱姆成品，逐像素 120/120 完全一致；预览中的组装与单件样图即由本次生成的腾炎 PNG 制作。
+
+### 专用服务端与 RCON 自检
+
+- 启动：`gradlew.bat runServer --offline --console=plain`（本地开发运行；`--nogui`）。
+- 开发运行时类路径是目录而非最终 jar，因此 Gradle 的 `server` run 额外传入 `--mixin.config tinkers_cataclysm.mixins.json`；最终 jar 则由 `META-INF/MANIFEST.MF` 的 `MixinConfigs` 让 Mixin 自动发现（清单已校验）。
+- 调试日志确认：`Registering mixin config: tinkers_cataclysm.mixins.json`、`Preparing tinkers_cataclysm.mixins.json (1)`、`Mixing InteractionHandlerMixin from tinkers_cataclysm.mixins.json into slimeknights.tconstruct.tools.logic.InteractionHandler`。
+- 干净测试世界启动成功：Tinkers 日志为 `Loaded 106 dynamic modifiers`（Tinkers 原有 94 个 + 本模组 12 个显示占位）；48 个材料照常加载。一次初次配置的空 `modules` 占位失败已定位并修复，最终世界与日志无本模组加载错误。
+- 通过 RCON 管理运行中的专用服务端，管理员命令 `/tcat_selftest` 在最终版本上给出 **16/16 passed**；连续执行两次结果一致，随后 `stop` 正常关服、端口关闭。
+- 16 项自检：
+  1. 注册项/材料数据：tier 1、`craftable`、材料定义与六类属性、12 个静态强化及其 hooks；服务端没有本命名空间的自定义物品/方块/流体；`ModifierManager.getValue` 解析为真实服务端类且 12 个 `ComposableModifier` 显示占位已由数据包加载。
+  2. 部件制作台：原料配方将腾炎锭解析为 ignitium、1 锭=1 单位；用匠魂真实的 `PartRecipe.partialMatch/matches/assemble` 和通用模板逐项验证 14 种可用图案及成本，产物材料均为 `tinkers_cataclysm:ignitium`；弓弦不在可用列表。
+  3. 11 个自有配方数量正确、10 个 `ModifierRecipe` 解析后的材料数量/槽位/最高等级正确、无冶炼/浇筑/熔化配方。
+  4. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
+  5. 未焚之魂蓄力减伤、0.5 秒门槛、蓄力缩放爆炸、强化暴击二段爆炸。
+  6. 灼伤大气：默认启用、ELYTRA 标记、关闭/开启飞行钩子；通过直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）验证 Mixin 确实切换状态。
+  7. 熔岩行者表面着地/速度、灵锻范围伤害与 80 tick 冷却、骇人之恶低血量冲击/冷却。
+- 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接，不代替真实客户端视觉/操作手感验收。
+
+### 最终产物校验值
+
+| 产物 | 字节数 | 校验值 |
+|---|---:|---|
+| `tinkers_cataclysm-0.2.0.jar` | 84861 | SHA-256 `19e7ad5a7d440fa0ba7e258d03d08d22b58b2b2621ea2ccc16a45cf59d64c510` |
+| `tinkers_cataclysm-server-resources-0.2.0.zip` | 81374 | SHA-256 `5b3bd8f9ff4919c23a0483c9690a66f3c0a6e13438a8f515d38b3daba6861a10`；SHA-1 `6921a888a707a8be7930db1e62de387422e3fd07` |
+
+发布构建：`gradlew.bat clean build`（BUILD SUCCESSFUL）。服务端代码与数据在渐变外观更新中未变，jar 校验值保持不变；仅可选资源包更新。
+
+### 仓库目录
+
+- `src/main/java/com/tinkerscataclysm/`：21 个 Java 源文件（服务端逻辑、注册、Mixin、自检）。
+- `src/main/resources/`：仅数据包（配方/材料/强化占位）、`mods.toml`、Mixin 配置与模组图标；无 `assets/`、无旧流体文件。
+- `resourcepack/`：可选客户端显示资源包源码（中文为用户最终定稿，英文逐条同步；含材质生成配置、3 张调色板素材和 120 张腾炎专属 PNG）。
+- `docs/ignitium-material-preview.png`：README 使用的材质效果预览图。
+- 构建输出、缓存、测试世界、本地依赖 jar 及开发/验证辅助文件均不纳入版本控制；克隆后需按上表准备 `local-mods/` 才能本地构建。
+- `/tcat_selftest` 仍保留在发布 jar 中，仅权限等级 2 可执行；若正式服不希望暴露，可在发布前移除 `SelfTestCommand`。

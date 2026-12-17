@@ -1,0 +1,28 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:void_core"
+    },
+    {
+      "item": "cataclysm:void_jaw",
+      "amount_needed": 24
+    },
+    {
+      "item": "minecraft:ender_pearl",
+      "amount_needed": 16
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/melee/primary"
+  },
+  "slots": {
+    "upgrades": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:void_erosion",
+    "level": 1
+  },
+  "max_level": 5
+}

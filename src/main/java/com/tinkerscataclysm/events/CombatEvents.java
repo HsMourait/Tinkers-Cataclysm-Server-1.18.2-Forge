@@ -1,0 +1,90 @@
+package com.tinkerscataclysm.events;
+
+import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.logic.ManiaManager;
+import com.tinkerscataclysm.modifiers.MoltenFlameModifier;
+import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.player.Player;
+import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.eventbus.api.EventPriority;
+import net.minecraftforge.eventbus.api.SubscribeEvent;
+import net.minecraftforge.fml.common.Mod;
+
+@Mod.EventBusSubscriber(modid = TinkersCataclysm.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
+public final class CombatEvents {
+    public static final String MOLTEN_FLAME_UNTIL = "tinkers_cataclysm:molten_flame_until";
+    public static final String MOLTEN_FLAME_DURATION = "tinkers_cataclysm:molten_flame_duration";
+
+    private CombatEvents() {}
+
+    /**
+     * Runs at the first modifiable damage stage in Forge (LivingHurtEvent, before armor, enchantments and Tinkers'
+     * protection modifiers). Molten Flame uses the remaining fraction from the previous hit as a damage multiplier
+     * and then starts a fresh 10 * total-level tick window; it never stacks a second damage reduction.
+     */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingHurt(LivingHurtEvent event) {
+        LivingEntity entity = event.getEntityLiving();
+        if (entity.level.isClientSide || event.getAmount() <= 0.0f) return;
+        float amount = event.getAmount();
+
+        amount = applyMoltenFlame(entity, amount);
+
+        if (entity instanceof Player player && UnburnedSoulModifier.isCharging(player)) {
+            amount *= 0.5f;
+        }
+        if (amount != event.getAmount()) {
+            event.setAmount(amount);
+        }
+    }
+
+    private static float applyMoltenFlame(LivingEntity entity, float amount) {
+        int totalLevel = MoltenFlameModifier.getTotalLevel(entity);
+        if (totalLevel <= 0) return amount;
+
+        CompoundTag data = entity.getPersistentData();
+        long now = entity.level.getGameTime();
+        long activeUntil = data.getLong(MOLTEN_FLAME_UNTIL);
+        int maxDuration = data.getInt(MOLTEN_FLAME_DURATION);
+        float result = amount;
+        if (activeUntil > now && maxDuration > 0) {
+            long remaining = Math.min(activeUntil - now, (long)maxDuration);
+            float reduction = remaining / (float)maxDuration;
+            result = amount * (1.0f - reduction);
+        }
+
+        int duration = Math.min(Integer.MAX_VALUE, 10 * totalLevel);
+        data.putLong(MOLTEN_FLAME_UNTIL, now + duration);
+        data.putInt(MOLTEN_FLAME_DURATION, duration);
+        return result;
+    }
+
+    @SubscribeEvent
+    public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
+            ManiaManager.tick(event.player);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
+        ManiaManager.deactivate(event.getPlayer());
+    }
+
+    @SubscribeEvent
+    public static void onLivingDeath(LivingDeathEvent event) {
+        if (event.getEntityLiving() instanceof Player player) {
+            ManiaManager.discard(player);
+            CompoundTag data = player.getPersistentData();
+            data.remove(MOLTEN_FLAME_UNTIL);
+            data.remove(MOLTEN_FLAME_DURATION);
+            data.remove(UnburnedSoulModifier.EMPOWERED_UNTIL);
+            data.remove(UnburnedSoulModifier.EMPOWERED_POWER);
+        }
+    }
+}

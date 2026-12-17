@@ -1,0 +1,12 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.tinkerscataclysm.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "mixins": [
+    "InteractionHandlerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

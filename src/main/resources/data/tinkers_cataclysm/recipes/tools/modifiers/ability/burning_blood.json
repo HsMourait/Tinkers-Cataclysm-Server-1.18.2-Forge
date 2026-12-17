@@ -1,0 +1,35 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:ignitium_ingot"
+    },
+    {
+      "item": "minecraft:enchanted_golden_apple"
+    },
+    {
+      "item": "minecraft:golden_apple",
+      "amount_needed": 32
+    },
+    {
+      "item": "minecraft:blaze_rod",
+      "amount_needed": 64
+    },
+    {
+      "item": "minecraft:glowstone_dust",
+      "amount_needed": 64
+    }
+  ],
+  "tools": {
+    "tag": "tinkers_cataclysm:burning_blood_applicable"
+  },
+  "slots": {
+    "abilities": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:burning_blood",
+    "level": 1
+  },
+  "max_level": 1
+}

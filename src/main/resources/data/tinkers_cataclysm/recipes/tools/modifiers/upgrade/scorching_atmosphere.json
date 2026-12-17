@@ -1,0 +1,28 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:ignitium_elytra_chestplate"
+    },
+    {
+      "item": "minecraft:amethyst_shard",
+      "amount_needed": 16
+    },
+    {
+      "item": "minecraft:redstone",
+      "amount_needed": 32
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/armor/chestplate"
+  },
+  "slots": {
+    "upgrades": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:scorching_atmosphere",
+    "level": 1
+  },
+  "max_level": 1
+}

@@ -1,0 +1,28 @@
+{
+  "type": "tconstruct:modifier",
+  "inputs": [
+    {
+      "item": "cataclysm:ignitium_leggings"
+    },
+    {
+      "item": "minecraft:magma_block",
+      "amount_needed": 16
+    },
+    {
+      "item": "minecraft:blaze_powder",
+      "amount_needed": 32
+    }
+  ],
+  "tools": {
+    "tag": "tconstruct:modifiable/armor/leggings"
+  },
+  "slots": {
+    "upgrades": 1
+  },
+  "allow_crystal": true,
+  "result": {
+    "name": "tinkers_cataclysm:fire_ring",
+    "level": 1
+  },
+  "max_level": 1
+}

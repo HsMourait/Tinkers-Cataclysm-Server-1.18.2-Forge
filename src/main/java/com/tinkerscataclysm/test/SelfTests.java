@@ -1,0 +1,597 @@
+package com.tinkerscataclysm.test;
+
+import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.compat.CataclysmCompat;
+import com.tinkerscataclysm.events.CombatEvents;
+import com.tinkerscataclysm.modifiers.*;
+import com.tinkerscataclysm.logic.ManiaManager;
+import com.tinkerscataclysm.logic.SoulFlameEffects;
+import com.tinkerscataclysm.registry.Modifiers;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.InteractionResult;
+import net.minecraft.world.damagesource.DamageSource;
+import net.minecraft.world.damagesource.EntityDamageSource;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.monster.Zombie;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.entity.projectile.Arrow;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.UseOnContext;
+import net.minecraft.tags.FluidTags;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.common.MinecraftForge;
+import net.minecraftforge.common.util.FakePlayer;
+import net.minecraftforge.common.util.FakePlayerFactory;
+import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.registries.ForgeRegistries;
+import slimeknights.mantle.client.TooltipKey;
+import slimeknights.mantle.recipe.container.ISingleStackContainer;
+import slimeknights.tconstruct.library.materials.MaterialRegistry;
+import slimeknights.tconstruct.library.materials.definition.IMaterial;
+import slimeknights.tconstruct.library.materials.definition.MaterialId;
+import slimeknights.tconstruct.library.materials.IMaterialRegistry;
+import slimeknights.tconstruct.library.modifiers.ModifierEntry;
+import slimeknights.tconstruct.library.modifiers.ModifierId;
+import slimeknights.tconstruct.library.modifiers.ModifierManager;
+import slimeknights.tconstruct.library.modifiers.TinkerHooks;
+import slimeknights.tconstruct.library.modifiers.dynamic.ComposableModifier;
+import slimeknights.tconstruct.library.modifiers.hook.interaction.InteractionSource;
+import slimeknights.tconstruct.library.recipe.TinkerRecipeTypes;
+import slimeknights.tconstruct.library.recipe.material.IMaterialValue;
+import slimeknights.tconstruct.library.recipe.modifiers.adding.ModifierRecipe;
+import slimeknights.tconstruct.library.recipe.partbuilder.IPartBuilderContainer;
+import slimeknights.tconstruct.library.recipe.partbuilder.PartRecipe;
+import slimeknights.tconstruct.library.tools.SlotType;
+import slimeknights.tconstruct.library.tools.part.IMaterialItem;
+import slimeknights.tconstruct.library.tools.context.EquipmentContext;
+import slimeknights.tconstruct.library.tools.context.ToolAttackContext;
+import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
+import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
+import slimeknights.tconstruct.library.tools.nbt.ModifierNBT;
+import slimeknights.tconstruct.library.tools.nbt.NamespacedNBT;
+import slimeknights.tconstruct.library.tools.nbt.ToolStack;
+import slimeknights.tconstruct.tables.TinkerTables;
+import slimeknights.tconstruct.tools.TinkerTools;
+import slimeknights.tconstruct.tools.item.ArmorSlotType;
+import slimeknights.tconstruct.tools.logic.InteractionHandler;
+import slimeknights.tconstruct.tools.stats.GripMaterialStats;
+import slimeknights.tconstruct.tools.stats.HeadMaterialStats;
+import slimeknights.tconstruct.tools.stats.LimbMaterialStats;
+import slimeknights.tconstruct.tools.stats.RepairKitStats;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** Server-side, disposable integration checks runnable through /tcat_selftest. They use a Forge FakePlayer. */
+public final class SelfTests {
+    private static final String FAIL = "FAIL";
+
+    private SelfTests() {}
+
+    private interface Check {
+        void run() throws Exception;
+    }
+
+    public static List<String> run(ServerLevel level) {
+        List<String> results = new ArrayList<>();
+        FakePlayer fake = FakePlayerFactory.getMinecraft(level);
+        BlockPos spawn = level.getSharedSpawnPos();
+        resetPlayer(fake);
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+
+        test(results, "registries and material data", SelfTests::testRegistries);
+        test(results, "craftable tier 1 material at the Part Builder", () -> testPartBuilding(level));
+        test(results, "all 11 recipes present with no smeltery recipes", () -> testRecipes(level));
+        test(results, "blazing brand stacking", () -> testBrand(level, spawn));
+        test(results, "Blazing Soul crit and full draw", () -> testBlazingSoul(level, fake, spawn));
+        test(results, "Burning Blood healing", () -> testBurningBlood(level, fake, spawn));
+        test(results, "Mania Strength levels and restore", () -> testMania(level, fake));
+        test(results, "Molten Flame dynamic DR formula", () -> testMoltenFlame(level, fake));
+        test(results, "Lava Sight brand and cooldown", () -> testLavaSight(level, fake, spawn));
+        test(results, "Fire Ring ignition and brand", () -> testFireRing(level, fake, spawn));
+        test(results, "Void Erosion scaling", SelfTests::testVoidErosion);
+        test(results, "Unburned Soul charge, explosion and crit empowerment", () -> testUnburnedSoul(level, fake, spawn));
+        test(results, "Scorching Atmosphere toggle and elytra flag", () -> testScorching(level, fake));
+        test(results, "Lava Walker surface support", () -> testLavaWalker(level, fake, spawn));
+        test(results, "Soul Forging quake and cooldown", () -> testSoulForging(level, fake, spawn));
+        test(results, "Monstrous low-health blast", () -> testMonstrous(level, fake, spawn));
+
+        resetPlayer(fake);
+        return results;
+    }
+
+    private static void test(List<String> out, String name, Check check) {
+        try {
+            check.run();
+            out.add("PASS " + name);
+        } catch (Throwable throwable) {
+            TinkersCataclysm.LOGGER.error("[tcat_selftest] FAIL {}: {}", name, throwable.toString(), throwable);
+            out.add("FAIL " + name + ": " + throwable.getMessage());
+        }
+    }
+
+    private static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+
+    private static void resetPlayer(FakePlayer fake) {
+        fake.stopUsingItem();
+        fake.getInventory().clearContent();
+        fake.removeAllEffects();
+        fake.setHealth(fake.getMaxHealth());
+        fake.setRemainingFireTicks(0);
+        fake.invulnerableTime = 0;
+        fake.hurtTime = 0;
+        fake.setDeltaMovement(Vec3.ZERO);
+        CompoundTag data = fake.getPersistentData();
+        for (String key : data.getAllKeys().toArray(new String[0])) data.remove(key);
+        for (EquipmentSlot slot : EquipmentSlot.values()) fake.setItemSlot(slot, ItemStack.EMPTY);
+        fake.setGameMode(GameType.SURVIVAL);
+        fake.getCooldowns().removeCooldown(TinkerTools.sword.get());
+        fake.getCooldowns().removeCooldown(TinkerTools.pickaxe.get());
+        for (ArmorSlotType type : ArmorSlotType.values()) fake.getCooldowns().removeCooldown(TinkerTools.plateArmor.get(type).asItem());
+    }
+
+    private static ItemStack makeTool(Item item, ModifierId[] modifiers, int[] levels) {
+        ItemStack stack = new ItemStack(item);
+        ToolStack tool = ToolStack.from(stack);
+        tool.ensureHasData();
+        for (int i = 0; i < modifiers.length; i++) {
+            tool.addModifier(modifiers[i], levels[i]);
+        }
+        tool.rebuildStats();
+        return tool.updateStack(stack);
+    }
+
+    private static ItemStack makeTool(Item item, ModifierId modifier) {
+        return makeTool(item, new ModifierId[]{modifier}, new int[]{1});
+    }
+
+    private static Zombie spawnTarget(ServerLevel level, double x, double y, double z) {
+        Zombie zombie = EntityType.ZOMBIE.create(level);
+        if (zombie == null) throw new AssertionError("Could not create zombie");
+        zombie.moveTo(x, y, z, 0.0f, 0.0f);
+        zombie.setNoAi(true);
+        zombie.setPersistenceRequired();
+        if (zombie.getAttribute(Attributes.MAX_HEALTH) != null) {
+            zombie.getAttribute(Attributes.MAX_HEALTH).setBaseValue(200.0);
+        }
+        zombie.setHealth(200.0f);
+        zombie.invulnerableTime = 0;
+        level.addFreshEntity(zombie);
+        return zombie;
+    }
+
+    private static void testRegistries() {
+        MaterialId materialId = new MaterialId(TinkersCataclysm.MOD_ID, "ignitium");
+        IMaterial material = MaterialRegistry.getMaterial(materialId);
+        check(material != IMaterial.UNKNOWN && material.getTier() == 1 && material.isCraftable(), "ignitium material must be craftable and tier 1");
+        IMaterialRegistry registry = MaterialRegistry.getInstance();
+        check(registry.getMaterialStats(materialId, HeadMaterialStats.ID).isPresent(), "head stats missing");
+        check(registry.getMaterialStats(materialId, LimbMaterialStats.ID).isPresent(), "limb stats missing");
+        check(registry.getMaterialStats(materialId, GripMaterialStats.ID).isPresent(), "grip stats missing");
+        check(registry.getMaterialStats(materialId, RepairKitStats.ID).isPresent(), "repair kit stats missing");
+        check(hasTrait(registry.getTraits(materialId, HeadMaterialStats.ID), Modifiers.BLAZING_SOUL_ID), "head lacks Blazing Soul");
+        check(hasTrait(registry.getTraits(materialId, LimbMaterialStats.ID), Modifiers.BLAZING_SOUL_ID), "limb lacks Blazing Soul");
+        check(hasTrait(registry.getTraits(materialId, GripMaterialStats.ID), Modifiers.MANIA_ID), "grip lacks Mania");
+        check(hasTrait(registry.getTraits(materialId, HeadMaterialStats.ID), Modifiers.MANIA_ID) == false, "head unexpectedly has Mania");
+        ModifierId[] modifierIds = {Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID, Modifiers.UNBURNED_SOUL_ID, Modifiers.MOLTEN_FLAME_ID, Modifiers.LAVA_SIGHT_ID, Modifiers.SCORCHING_ATMOSPHERE_ID, Modifiers.FIRE_RING_ID, Modifiers.LAVA_WALKER_ID, Modifiers.MONSTROUS_ID, Modifiers.SOUL_FORGING_ID, Modifiers.VOID_EROSION_ID};
+        for (ModifierId id : modifierIds) {
+            check(ModifierManager.getValue(id).getId().equals(id), "modifier not registered: " + id);
+            check(!(ModifierManager.getValue(id) instanceof ComposableModifier), "server-side modifier unexpectedly resolved to a display stub: " + id);
+            check(ModifierManager.INSTANCE.getAllValues().anyMatch(value -> value.getId().equals(id) && value instanceof ComposableModifier), "data-driven client display stub missing for " + id);
+        }
+        check(ForgeRegistries.ITEMS.getKeys().stream().noneMatch(key -> key.getNamespace().equals(TinkersCataclysm.MOD_ID)), "server-only edition must not register items");
+        check(ForgeRegistries.BLOCKS.getKeys().stream().noneMatch(key -> key.getNamespace().equals(TinkersCataclysm.MOD_ID)), "server-only edition must not register blocks");
+        check(ForgeRegistries.FLUIDS.getKeys().stream().noneMatch(key -> key.getNamespace().equals(TinkersCataclysm.MOD_ID)), "server-only edition must not register fluids");
+        // Verify each static modifier registered the hooks it implements with Tinkers.
+        check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_LAUNCH) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Blazing Soul hooks missing");
+        check(Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Burning Blood hooks missing");
+        check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT), "Unburned Soul hooks missing");
+        check(Modifiers.LAVA_SIGHT.get().getHooks().hasHook(TinkerHooks.DAMAGE_DEALT), "Lava Sight DAMAGE_DEALT hook missing");
+        check(Modifiers.SCORCHING_ATMOSPHERE.get().getHooks().hasHook(TinkerHooks.ELYTRA_FLIGHT), "Scorching Atmosphere ELYTRA_FLIGHT hook missing");
+        check(Modifiers.FIRE_RING.get().getHooks().hasHook(TinkerHooks.DAMAGE_TAKEN), "Fire Ring DAMAGE_TAKEN hook missing");
+        check(Modifiers.LAVA_WALKER.get().getHooks().hasHook(TinkerHooks.INVENTORY_TICK), "Lava Walker INVENTORY_TICK hook missing");
+        check(Modifiers.MONSTROUS.get().getHooks().hasHook(TinkerHooks.INVENTORY_TICK), "Monstrous INVENTORY_TICK hook missing");
+        check(Modifiers.SOUL_FORGING.get().getHooks().hasHook(TinkerHooks.BLOCK_INTERACT), "Soul Forging BLOCK_INTERACT hook missing");
+        check(Modifiers.VOID_EROSION.get().getHooks().hasHook(TinkerHooks.MELEE_DAMAGE), "Void Erosion MELEE_DAMAGE hook missing");
+        check(!ForgeRegistries.ITEMS.containsKey(TinkersCataclysm.id("molten_ignitium_bucket")), "removed molten ignitium bucket is still registered");
+        check(CataclysmCompat.blazingBrand() != null, "Cataclysm blazing_brand effect missing");
+    }
+
+    private static boolean hasTrait(List<ModifierEntry> traits, ModifierId id) {
+        return traits.stream().anyMatch(entry -> entry.matches(id));
+    }
+
+    private static void testRecipes(ServerLevel level) {
+        Map<String, Integer> own = new TreeMap<>();
+        for (var recipe : level.getRecipeManager().getRecipes()) {
+            if (recipe.getId().getNamespace().equals(TinkersCataclysm.MOD_ID)) {
+                own.merge(recipe.getId().getPath(), 1, Integer::sum);
+                if (recipe.getId().getPath().endsWith("unburned_soul")) {
+                    check(recipe instanceof ModifierRecipe, "unburned_soul recipe is not a Tinkers ModifierRecipe");
+                }
+            }
+        }
+        check(own.size() == 11, "expected 11 own recipes (10 modifiers + 1 material assignment), found " + own.size() + ": " + own.keySet());
+        check(own.containsKey("tools/materials/ignitium/ingot"), "ignitium ingot material recipe missing");
+        check(own.keySet().stream().noneMatch(path -> path.contains("smeltery") || path.contains("casting") || path.contains("melting")), "server-only edition must not include smeltery recipes: " + own.keySet());
+
+        // Verify Tinkers actually parsed the sized ingredients, slots and max levels the way the data files specify.
+        Map<String, int[]> expectedCounts = Map.of(
+                "burning_blood", new int[]{1, 1, 32, 64, 64},
+                "unburned_soul", new int[]{1, 1, 1},
+                "molten_flame", new int[]{1, 1, 8},
+                "lava_sight", new int[]{1, 1, 1},
+                "scorching_atmosphere", new int[]{1, 16, 32},
+                "fire_ring", new int[]{1, 16, 32},
+                "lava_walker", new int[]{1, 8, 8},
+                "monstrous", new int[]{1, 1, 1, 1, 1},
+                "soul_forging", new int[]{1, 1, 1, 1, 1},
+                "void_erosion", new int[]{1, 24, 16}
+        );
+        Map<String, ModifierRecipe> parsedModifierRecipes = new TreeMap<>();
+        for (var recipe : level.getRecipeManager().getRecipes()) {
+            if (recipe instanceof ModifierRecipe modifierRecipe && modifierRecipe.getId().getNamespace().equals(TinkersCataclysm.MOD_ID)) {
+                parsedModifierRecipes.put(modifierRecipe.getDisplayResult().getId().getPath(), modifierRecipe);
+            }
+        }
+        check(parsedModifierRecipes.size() == 10, "expected 10 parsed Tinkers modifier recipes, got " + parsedModifierRecipes.size());
+        for (var entry : expectedCounts.entrySet()) {
+            String name = entry.getKey();
+            int[] counts = entry.getValue();
+            ModifierRecipe recipe = parsedModifierRecipes.get(name);
+            check(recipe != null, "Tinkers did not parse recipe for " + name);
+            check(recipe.getInputCount() == counts.length, name + " parsed input count " + recipe.getInputCount() + " != " + counts.length);
+            for (int i = 0; i < counts.length; i++) {
+                var display = recipe.getDisplayItems(i);
+                check(!display.isEmpty() && display.get(0).getCount() == counts[i], name + " input " + i + " parsed count is wrong: " + (display.isEmpty() ? "empty" : display.get(0).getCount()));
+            }
+            boolean ability = name.equals("burning_blood") || name.equals("unburned_soul") || name.equals("molten_flame") || name.equals("monstrous") || name.equals("soul_forging");
+            check(recipe.getSlotType() == (ability ? SlotType.ABILITY : SlotType.UPGRADE), name + " has wrong slot type");
+            check(recipe.getSlots() != null && recipe.getSlots().getCount() == 1, name + " must consume one slot");
+            check(recipe.getMaxLevel() == (name.equals("void_erosion") ? 5 : 1), name + " parsed max level is wrong: " + recipe.getMaxLevel());
+        }
+    }
+
+    /**
+     * Exercises Tinkers' real material lookup and generic part-builder recipes with 64 ignitium ingots and the
+     * generic pattern item. This is the same matching and assembly path used by the Part Builder block entity.
+     */
+    private static void testPartBuilding(ServerLevel level) {
+        MaterialId materialId = new MaterialId(TinkersCataclysm.MOD_ID, "ignitium");
+        Item ignitiumIngot = ForgeRegistries.ITEMS.getValue(new ResourceLocation("cataclysm", "ignitium_ingot"));
+        check(ignitiumIngot != null, "Cataclysm ignitium ingot missing");
+        final ItemStack ignitiumIngots = new ItemStack(ignitiumIngot, 64);
+        IMaterialValue materialValue = level.getRecipeManager().getRecipeFor(
+                TinkerRecipeTypes.MATERIAL.get(), (ISingleStackContainer) () -> ignitiumIngots, level).orElse(null);
+        check(materialValue != null, "Tinkers cannot resolve cataclysm:ignitium_ingot as a material");
+        check(materialValue.getMaterial().getId().equals(materialId), "ignitium ingot resolves to wrong material: " + materialValue.getMaterial());
+        check(materialValue.getValue() == 1 && materialValue.getNeeded() == 1, "one ignitium ingot must equal one material unit");
+        check(materialValue.getItemsUsed(1) == 1 && materialValue.getItemsUsed(2) == 2, "unexpected part-builder material cost calculation");
+
+        final ItemStack genericPattern = new ItemStack(TinkerTables.pattern.get());
+        final IMaterialValue resolvedMaterial = materialValue;
+        IPartBuilderContainer inventory = new IPartBuilderContainer() {
+            @Override public ItemStack getStack() { return ignitiumIngots; }
+            @Override public ItemStack getPatternStack() { return genericPattern; }
+            @Override public IMaterialValue getMaterial() { return resolvedMaterial; }
+        };
+
+        Map<String, Integer> usablePatterns = new HashMap<>();
+        for (var recipe : level.getRecipeManager().getRecipes()) {
+            if (recipe.getType() != TinkerRecipeTypes.PART_BUILDER.get()) continue;
+            if (recipe instanceof PartRecipe partRecipe && partRecipe.partialMatch(inventory) && partRecipe.matches(inventory, level)) {
+                String pattern = partRecipe.getPattern().toString();
+                usablePatterns.put(pattern, partRecipe.getCost());
+                ItemStack result = partRecipe.assemble(inventory);
+                check(result.getCount() == 1, "Part Builder returned unexpected count for " + pattern);
+                check(IMaterialItem.getMaterialFromStack(result).getId().equals(materialId), "Part Builder returned wrong material for " + pattern + ": " + IMaterialItem.getMaterialFromStack(result));
+            }
+        }
+        // These are all 14 Tinkers default part patterns whose required stat type ignitium defines.
+        // bowstring is intentionally absent because this material has no BowstringMaterialStats.
+        Map<String, Integer> requiredPatterns = new HashMap<>();
+        requiredPatterns.put("tconstruct:pick_head", 2);
+        requiredPatterns.put("tconstruct:small_axe_head", 2);
+        requiredPatterns.put("tconstruct:broad_axe_head", 8);
+        requiredPatterns.put("tconstruct:hammer_head", 8);
+        requiredPatterns.put("tconstruct:small_blade", 2);
+        requiredPatterns.put("tconstruct:broad_blade", 8);
+        requiredPatterns.put("tconstruct:round_plate", 2);
+        requiredPatterns.put("tconstruct:large_plate", 4);
+        requiredPatterns.put("tconstruct:tool_handle", 1);
+        requiredPatterns.put("tconstruct:tough_handle", 3);
+        requiredPatterns.put("tconstruct:tool_binding", 1);
+        requiredPatterns.put("tconstruct:bow_limb", 2);
+        requiredPatterns.put("tconstruct:bow_grip", 2);
+        requiredPatterns.put("tconstruct:repair_kit", 2);
+        check(usablePatterns.equals(requiredPatterns), "Part Builder usable patterns/costs differ; expected " + new TreeMap<>(requiredPatterns) + ", got " + new TreeMap<>(usablePatterns));
+    }
+
+    private static void testBrand(ServerLevel level, BlockPos spawn) {
+        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            for (int i = 0; i < 7; i++) check(CataclysmCompat.addBrandStack(zombie, 300, 5), "brand application failed");
+            check(CataclysmCompat.brandLevel(zombie) == 5, "brand level should cap at 5, got " + CataclysmCompat.brandLevel(zombie));
+            MobEffectInstance instance = zombie.getEffect(CataclysmCompat.blazingBrand());
+            check(instance != null && instance.getDuration() == 300 && instance.getAmplifier() == 4, "wrong brand duration/amplifier");
+        } finally { zombie.discard(); }
+    }
+
+    private static void testBlazingSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            BlazingSoulModifier modifier = new BlazingSoulModifier();
+            ModifierEntry entry = new ModifierEntry(Modifiers.BLAZING_SOUL_ID, 1);
+            ToolAttackContext normal = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, zombie, zombie, false, 1.0f, false);
+            modifier.afterMeleeHit(null, entry, normal, 1.0f);
+            check(CataclysmCompat.brandLevel(zombie) == 0, "non-critical hit must not brand");
+            ToolAttackContext crit = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, zombie, zombie, true, 1.0f, false);
+            modifier.afterMeleeHit(null, entry, crit, 1.0f);
+            modifier.afterMeleeHit(null, entry, crit, 1.0f);
+            check(CataclysmCompat.brandLevel(zombie) == 2, "two critical hits should give two brand stacks, got " + CataclysmCompat.brandLevel(zombie));
+
+            Arrow fullDraw = new Arrow(level, fake);
+            fullDraw.setCritArrow(true);
+            NamespacedNBT fullData = new NamespacedNBT();
+            modifier.onProjectileLaunch(null, entry, fake, fullDraw, fullDraw, fullData, true);
+            modifier.onProjectileHitEntity(ModifierNBT.EMPTY, fullData, entry, fullDraw, null, fake, zombie);
+            check(CataclysmCompat.brandLevel(zombie) == 3, "fully drawn shot should add one brand stack");
+
+            Arrow weakDraw = new Arrow(level, fake);
+            weakDraw.setCritArrow(false);
+            NamespacedNBT weakData = new NamespacedNBT();
+            modifier.onProjectileLaunch(null, entry, fake, weakDraw, weakDraw, weakData, true);
+            modifier.onProjectileHitEntity(ModifierNBT.EMPTY, weakData, entry, weakDraw, null, fake, zombie);
+            check(CataclysmCompat.brandLevel(zombie) == 3, "non-full-draw shot must not brand");
+        } finally { zombie.discard(); }
+    }
+
+    private static void testBurningBlood(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        fake.setHealth(5.0f);
+        Zombie zombie = spawnTarget(level, spawn.getX() - 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            CataclysmCompat.addBrandStack(zombie, 300, 5);
+            CataclysmCompat.addBrandStack(zombie, 300, 5);
+            check(CataclysmCompat.brandLevel(zombie) == 2, "expected brand level 2");
+            ToolAttackContext context = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, zombie, zombie, false, 1.0f, false);
+            new BurningBloodModifier().afterMeleeHit(null, null, context, 1.0f);
+            check(Math.abs(fake.getHealth() - 15.0f) < 0.001f, "expected 5 + 5*2 = 15 health, got " + fake.getHealth());
+        } finally { zombie.discard(); resetPlayer(fake); }
+    }
+
+    private static void testMania(ServerLevel level, FakePlayer fake) {
+        resetPlayer(fake);
+        ItemStack sword = makeTool(TinkerTools.sword.get(), Modifiers.MANIA_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, sword);
+        fake.setHealth(fake.getMaxHealth() * 0.60f);
+        ManiaManager.tick(fake);
+        MobEffectInstance strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
+        check(strength != null && strength.getAmplifier() == 0, "60% health, no base Strength: expected amplifier 0, got " + strength);
+        fake.setHealth(fake.getMaxHealth() * 0.30f);
+        ManiaManager.tick(fake);
+        strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
+        check(strength != null && strength.getAmplifier() == 1, "30% health: expected amplifier 1, got " + strength);
+        fake.setHealth(fake.getMaxHealth());
+        ManiaManager.tick(fake);
+        check(fake.getEffect(MobEffects.DAMAGE_BOOST) == null, "effect should be removed at full health when there was no base");
+
+        fake.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 1000, 0));
+        fake.setHealth(fake.getMaxHealth() * 0.60f);
+        ManiaManager.tick(fake);
+        strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
+        check(strength != null && strength.getAmplifier() == 1, "natural Strength I + Mania should be amplifier 1");
+        fake.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
+        ManiaManager.tick(fake);
+        strength = fake.getEffect(MobEffects.DAMAGE_BOOST);
+        check(strength != null && strength.getAmplifier() == 0 && strength.getDuration() > 300, "natural Strength I was not restored: " + strength);
+        resetPlayer(fake);
+    }
+
+    private static void testMoltenFlame(ServerLevel level, FakePlayer fake) {
+        resetPlayer(fake);
+        fake.setItemSlot(EquipmentSlot.HEAD, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
+        fake.setItemSlot(EquipmentSlot.CHEST, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
+        fake.setItemSlot(EquipmentSlot.LEGS, makeTool(TinkerTools.pickaxe.get(), Modifiers.MOLTEN_FLAME_ID));
+        check(MoltenFlameModifier.getTotalLevel(fake) == 3, "total Molten Flame level should be 3, got " + MoltenFlameModifier.getTotalLevel(fake));
+        long now = level.getGameTime();
+        CompoundTag data = fake.getPersistentData();
+        data.putLong(CombatEvents.MOLTEN_FLAME_UNTIL, now + 18L);
+        data.putInt(CombatEvents.MOLTEN_FLAME_DURATION, 30);
+        LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
+        MinecraftForge.EVENT_BUS.post(event);
+        check(Math.abs(event.getAmount() - 8.0f) < 0.001f, "20 damage with 18/30 ticks remaining should become 8, got " + event.getAmount());
+        check(data.getInt(CombatEvents.MOLTEN_FLAME_DURATION) == 30, "window should reset to 10*3=30 ticks");
+        check(data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) == now + 30L, "window end should be now+30, got " + (data.getLong(CombatEvents.MOLTEN_FLAME_UNTIL) - now));
+        resetPlayer(fake);
+    }
+
+    private static void testLavaSight(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        fake.setItemSlot(EquipmentSlot.HEAD, makeTool(TinkerTools.plateArmor.get(ArmorSlotType.HELMET), Modifiers.LAVA_SIGHT_ID));
+        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            LavaSightModifier modifier = new LavaSightModifier();
+            ModifierEntry entry = new ModifierEntry(Modifiers.LAVA_SIGHT_ID, 1);
+            EquipmentContext context = new EquipmentContext(fake);
+            modifier.onDamageDealt(null, entry, context, EquipmentSlot.HEAD, zombie, DamageSource.playerAttack(fake), 1.0f, true);
+            check(CataclysmCompat.brandLevel(zombie) == 1, "first Lava Sight attack should brand");
+            modifier.onDamageDealt(null, entry, context, EquipmentSlot.HEAD, zombie, DamageSource.playerAttack(fake), 1.0f, true);
+            check(CataclysmCompat.brandLevel(zombie) == 1, "second attack inside 10s cooldown must not add a stack");
+            check(fake.getPersistentData().getLong("tinkers_cataclysm:lava_sight_cooldown_until") > level.getGameTime(), "Lava Sight cooldown was not stored");
+        } finally { zombie.discard(); resetPlayer(fake); }
+    }
+
+    private static void testFireRing(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        Zombie attacker = spawnTarget(level, spawn.getX() - 2.5, spawn.getY() + 1.0, spawn.getZ() - 0.5);
+        try {
+            FireRingModifier modifier = new FireRingModifier();
+            ModifierEntry entry = new ModifierEntry(Modifiers.FIRE_RING_ID, 1);
+            EquipmentContext context = new EquipmentContext(fake);
+            boolean branded = false;
+            for (int i = 0; i < 60; i++) {
+                attacker.setRemainingFireTicks(0);
+                modifier.onDamageTaken(null, entry, context, EquipmentSlot.LEGS, new EntityDamageSource("mob", attacker), 1.0f, true);
+                if (i == 0) check(attacker.getRemainingFireTicks() > 0, "attacker was not ignited");
+                if (CataclysmCompat.brandLevel(attacker) > 0) branded = true;
+            }
+            check(branded, "60 trigger attempts never rolled the 20% brand chance");
+        } finally { attacker.discard(); resetPlayer(fake); }
+    }
+
+    private static void testVoidErosion() {
+        VoidErosionModifier modifier = new VoidErosionModifier();
+        float three = modifier.getMeleeDamage(null, new ModifierEntry(Modifiers.VOID_EROSION_ID, 3), null, 10.0f, 10.0f);
+        float five = modifier.getMeleeDamage(null, new ModifierEntry(Modifiers.VOID_EROSION_ID, 5), null, 10.0f, 10.0f);
+        check(Math.abs(three - 10.9f) < 0.001f, "level 3 should add 0.9: " + three);
+        check(Math.abs(five - 11.5f) < 0.001f, "level 5 should add 1.5: " + five);
+    }
+
+    private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        check(SoulFlameEffects.chargeRatio(10) == 0.05f, "10 ticks should map to minimum power 0.05");
+        check(Math.abs(SoulFlameEffects.chargeRatio(100) - 0.5f) < 0.0001f, "100 ticks should map to power 0.5");
+        check(SoulFlameEffects.chargeRatio(200) == 1.0f && SoulFlameEffects.chargeRatio(2000) == 1.0f, "power should cap at 1.0");
+
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        ItemStack sword = makeTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, sword);
+        ToolStack tool = ToolStack.from(sword);
+        UnburnedSoulModifier modifier = new UnburnedSoulModifier();
+        ModifierEntry entry = new ModifierEntry(Modifiers.UNBURNED_SOUL_ID, 1);
+
+        InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+        check(use.consumesAction(), "right-click charge did not start");
+        check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
+        tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
+        LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
+        MinecraftForge.EVENT_BUS.post(event);
+        check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10, got " + event.getAmount());
+
+        Zombie target = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            float before = target.getHealth();
+            boolean stopped = modifier.onStoppedUsing(tool, entry, fake, 0);
+            ModifierUtil.finishUsingItem(tool);
+            fake.stopUsingItem();
+            check(stopped && !UnburnedSoulModifier.isCharging(fake), "charging state was not cleared on release");
+            check(target.getHealth() < before || !target.isAlive(), "release explosion did not damage nearby target (before=" + before + ")");
+            check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "empowered critical window not started");
+            float power = fake.getPersistentData().getFloat(UnburnedSoulModifier.EMPOWERED_POWER);
+            check(Math.abs(power - 0.3f) < 0.001f, "60 ticks should store power 0.3, got " + power);
+
+            Zombie critTarget = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 2.5);
+            try {
+                float critBefore = critTarget.getHealth();
+                ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
+                modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
+                check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "empowered critical did not trigger its explosion");
+            } finally { critTarget.discard(); }
+        } finally { target.discard(); resetPlayer(fake); }
+    }
+
+    private static void testScorching(ServerLevel level, FakePlayer fake) {
+        resetPlayer(fake);
+        ItemStack chest = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.CHESTPLATE).asItem(), Modifiers.SCORCHING_ATMOSPHERE_ID);
+        fake.setItemSlot(EquipmentSlot.CHEST, chest);
+        // Tinkers only sends its leggings-interact key packet when a Tinkers armor item is worn in the legs slot.
+        // Wearing Tinkers leggings here makes this the exact server-side path used after TinkerControlPacket arrives.
+        fake.setItemSlot(EquipmentSlot.LEGS, new ItemStack(TinkerTools.plateArmor.get(ArmorSlotType.LEGGINGS).asItem()));
+        ScorchingAtmosphereModifier modifier = new ScorchingAtmosphereModifier();
+        ModifierEntry entry = new ModifierEntry(Modifiers.SCORCHING_ATMOSPHERE_ID, 1);
+        ToolStack tool = ToolStack.from(chest);
+        check(ScorchingAtmosphereModifier.isEnabled(fake), "Scorching Atmosphere should default to enabled");
+        check(!modifier.elytraFlightTick(tool, entry, fake, 1), "enabled state should keep flying");
+        check(chest.getItem().canElytraFly(chest, fake), "volatile ELYTRA flag missing; armor cannot start elytra flight");
+        check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the armor-interact call");
+        check(!ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere off");
+        check(modifier.elytraFlightTick(tool, entry, fake, 2), "disabled state should stop flying on server");
+        check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the second armor-interact call");
+        check(ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere back on");
+        resetPlayer(fake);
+    }
+
+    private static void testLavaWalker(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        BlockPos search = new BlockPos(spawn.getX() + 5, spawn.getY(), spawn.getZ() + 5);
+        int surfaceY = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, search).getY();
+        BlockPos lavaPos = new BlockPos(search.getX(), surfaceY - 1, search.getZ());
+        BlockState previous = level.getBlockState(lavaPos);
+        try {
+            level.setBlockAndUpdate(lavaPos, Blocks.LAVA.defaultBlockState());
+            fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 0.82, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
+            fake.setOnGround(false);
+            fake.setDeltaMovement(0.0, -0.1, 0.0);
+            fake.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.0);
+            double fluidHeight = fake.getFluidHeight(FluidTags.LAVA);
+            check(fluidHeight > 0.0 && fluidHeight <= 0.5, "test setup: expected 0 < lava height <= 0.5, got " + fluidHeight);
+            ItemStack leggings = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.LEGGINGS).asItem(), Modifiers.LAVA_WALKER_ID);
+            LavaWalkerModifier modifier = new LavaWalkerModifier();
+            modifier.onInventoryTick(ToolStack.from(leggings), new ModifierEntry(Modifiers.LAVA_WALKER_ID, 1), level, fake, 1, false, true, leggings);
+            check(fake.isOnGround(), "Lava Walker did not set the player on ground at the lava surface");
+            check(fake.getDeltaMovement().y >= 0.0, "Lava Walker did not cancel downward motion: " + fake.getDeltaMovement().y);
+        } finally {
+            level.setBlockAndUpdate(lavaPos, previous);
+            resetPlayer(fake);
+        }
+    }
+
+    private static void testSoulForging(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        ItemStack toolStack = makeTool(TinkerTools.pickaxe.get(), Modifiers.SOUL_FORGING_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, toolStack);
+        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            float before = zombie.getHealth();
+            SoulForgingModifier modifier = new SoulForgingModifier();
+            ModifierEntry entry = new ModifierEntry(Modifiers.SOUL_FORGING_ID, 1);
+            BlockPos hitPos = new BlockPos(spawn.getX(), spawn.getY(), spawn.getZ());
+            UseOnContext context = new UseOnContext(fake, InteractionHand.MAIN_HAND, new BlockHitResult(new Vec3(hitPos.getX() + 0.5, hitPos.getY() + 1.0, hitPos.getZ() + 0.5), Direction.UP, hitPos, false));
+            InteractionResult result = modifier.afterBlockUse(ToolStack.from(toolStack), entry, context, InteractionSource.RIGHT_CLICK);
+            check(result.consumesAction(), "Soul Forging block interaction did not consume");
+            check(zombie.getHealth() < before || !zombie.isAlive(), "Soul Forging quake did not hurt nearby target (before=" + before + ")");
+            check(fake.getCooldowns().isOnCooldown(toolStack.getItem()), "Soul Forging 80-tick cooldown missing");
+        } finally { zombie.discard(); resetPlayer(fake); }
+    }
+
+    private static void testMonstrous(ServerLevel level, FakePlayer fake, BlockPos spawn) {
+        resetPlayer(fake);
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        fake.setHealth(4.0f);
+        ItemStack helmet = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.HELMET).asItem(), Modifiers.MONSTROUS_ID);
+        fake.setItemSlot(EquipmentSlot.HEAD, helmet);
+        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        try {
+            float before = zombie.getHealth();
+            MonstrousModifier modifier = new MonstrousModifier();
+            ModifierEntry entry = new ModifierEntry(Modifiers.MONSTROUS_ID, 1);
+            modifier.onInventoryTick(ToolStack.from(helmet), entry, level, fake, 3, false, true, helmet);
+            check(zombie.getHealth() < before || !zombie.isAlive(), "Monstrous blast did not hurt nearby target (before=" + before + ")");
+            check(fake.hasEffect(CataclysmCompat.monstrous()), "Monstrous effect was not applied");
+            check(fake.getPersistentData().getLong("tinkers_cataclysm:monstrous_cooldown_until") > level.getGameTime(), "Monstrous cooldown was not stored");
+        } finally { zombie.discard(); resetPlayer(fake); }
+    }
+}
