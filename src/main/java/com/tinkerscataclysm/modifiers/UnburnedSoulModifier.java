@@ -2,10 +2,10 @@ package com.tinkerscataclysm.modifiers;
 
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.logic.SoulFlameEffects;
+import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
@@ -29,7 +29,7 @@ import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 /**
  * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). The first 0.5 seconds do not count.
- * Releasing after 0.5s creates a scalable soul-flame explosion and empowers critical hits with this weapon for a while.
+ * Releasing after 0.5s resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers critical hits.
  */
 public class UnburnedSoulModifier extends SingleLevelModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
     private static final ResourceLocation CHARGING = TinkersCataclysm.id("unburned_soul_charging");
@@ -60,10 +60,10 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
 
     @Override
     public void onUsingTick(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int timeLeft) {
-        if (!(entity.level instanceof ServerLevel server) || !tool.getPersistentData().getBoolean(CHARGING)) return;
+        if (!(entity instanceof ServerPlayer player) || !tool.getPersistentData().getBoolean(CHARGING)) return;
         if ((entity.tickCount & 1) != 0) return;
         int elapsed = Math.max(0, entity.tickCount - tool.getPersistentData().getInt(CHARGE_START));
-        SoulFlameEffects.renderChargeCircle(server, entity, SoulFlameEffects.chargeRatio(elapsed));
+        SoulFlameEffects.updateChargeSigil(player, SoulFlameEffects.chargeRatio(elapsed));
     }
 
     @Override
@@ -84,7 +84,9 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         int startTick = data.getInt(CHARGE_START);
         data.remove(CHARGING);
         data.remove(CHARGE_START);
-        if (!wasCharging || !(entity instanceof ServerPlayer player)) return;
+        if (!wasCharging) return;
+        SoulSigilManager.clearCharge(entity.getUUID());
+        if (!(entity instanceof ServerPlayer player)) return;
 
         int elapsed = Math.max(0, player.tickCount - startTick);
         if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;

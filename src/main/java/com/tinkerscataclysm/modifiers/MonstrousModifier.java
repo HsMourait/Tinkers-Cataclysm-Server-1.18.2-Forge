@@ -18,11 +18,14 @@ import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 import java.util.List;
 
-/** 骇人之恶: replicates the Monstrous Helm's low-health blast, knockback and Monstrous effect. */
+/** 骇人之恶: low-health Monstrous effect with a wider area and a deliberately weaker vanilla blast than the helm. */
 public class MonstrousModifier extends SingleLevelModifier implements InventoryTickModifierHook {
     private static final String COOLDOWN_UNTIL = "tinkers_cataclysm:monstrous_cooldown_until";
     private static final int COOLDOWN_TICKS = 350;
-    private static final double RADIUS = 4.0;
+    /** Stage-one functional values. Kept separate from the explosion power so step-two balance can tune them independently. */
+    public static final double EFFECT_RADIUS = 6.0;
+    public static final float EXPLOSION_POWER = 1.0f;
+    private static final double FORWARD_OFFSET = 0.75;
 
     @Override
     public void onInventoryTick(IToolStackView tool, ModifierEntry modifier, Level world, LivingEntity holder, int itemSlot, boolean isSelected, boolean isCorrectSlot, ItemStack stack) {
@@ -31,7 +34,7 @@ public class MonstrousModifier extends SingleLevelModifier implements InventoryT
         if (player.getPersistentData().getLong(COOLDOWN_UNTIL) > now) return;
         if (player.getHealth() > player.getMaxHealth() * 0.5f) return;
 
-        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(RADIUS),
+        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(EFFECT_RADIUS),
                 entity -> entity instanceof LivingEntity living && living != player && living.isAlive() && !player.isAlliedTo(living));
         float damage = (float)player.getAttributeValue(Attributes.ATTACK_DAMAGE) * 0.5f;
         for (Entity target : targets) {
@@ -43,9 +46,11 @@ public class MonstrousModifier extends SingleLevelModifier implements InventoryT
             living.push(dx / distanceSq * 1.5, 0.15, dz / distanceSq * 1.5);
         }
 
-        double facingX = Math.cos(Math.toRadians(player.getYRot())) * 0.75;
-        double facingZ = Math.sin(Math.toRadians(player.getYRot())) * 0.75;
-        world.explode(player, player.getX() + facingX, player.getEyeY(), player.getZ() + facingZ, 1.5f, Explosion.BlockInteraction.NONE);
+        double facingX = Math.cos(Math.toRadians(player.getYRot())) * FORWARD_OFFSET;
+        double facingZ = Math.sin(Math.toRadians(player.getYRot())) * FORWARD_OFFSET;
+        // The visual/vanilla blast is deliberately weaker than the Monstrous Helm, while the explicit damage and
+        // knockback above cover the larger EFFECT_RADIUS.
+        world.explode(player, player.getX() + facingX, player.getEyeY(), player.getZ() + facingZ, EXPLOSION_POWER, Explosion.BlockInteraction.NONE);
         CataclysmCompat.applyMonstrous(player, 200);
         player.getPersistentData().putLong(COOLDOWN_UNTIL, now + COOLDOWN_TICKS);
     }

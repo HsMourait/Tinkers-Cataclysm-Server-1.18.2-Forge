@@ -2,15 +2,20 @@ package com.tinkerscataclysm.events;
 
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.logic.ManiaManager;
+import com.tinkerscataclysm.logic.LavaWalkerManager;
+import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.modifiers.MoltenFlameModifier;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
+import net.minecraftforge.event.server.ServerStoppingEvent;
 import net.minecraftforge.eventbus.api.EventPriority;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
@@ -21,6 +26,16 @@ public final class CombatEvents {
     public static final String MOLTEN_FLAME_DURATION = "tinkers_cataclysm:molten_flame_duration";
 
     private CombatEvents() {}
+
+    /** Lava Walker prevents both the burn damage and the fire ticks that lavaHurt would otherwise apply. */
+    @SubscribeEvent(priority = EventPriority.HIGHEST)
+    public static void onLivingAttack(LivingAttackEvent event) {
+        if (event.getEntityLiving().level.isClientSide || event.getSource() != DamageSource.LAVA) return;
+        if (event.getEntityLiving() instanceof Player player && LavaWalkerManager.isProtected(player)) {
+            player.clearFire();
+            event.setCanceled(true);
+        }
+    }
 
     /**
      * Runs at the first modifiable damage stage in Forge (LivingHurtEvent, before armor, enchantments and Tinkers'
@@ -67,6 +82,8 @@ public final class CombatEvents {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
+            LavaWalkerManager.tick(event.player);
+            SoulSigilManager.tickPlayer(event.player);
             ManiaManager.tick(event.player);
         }
     }
@@ -74,12 +91,28 @@ public final class CombatEvents {
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ManiaManager.deactivate(event.getPlayer());
+        LavaWalkerManager.discard(event.getPlayer());
+        SoulSigilManager.clearCharge(event.getPlayer().getUUID());
+    }
+
+    @SubscribeEvent
+    public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
+        LavaWalkerManager.discard(event.getPlayer());
+        SoulSigilManager.clearCharge(event.getPlayer().getUUID());
+    }
+
+    @SubscribeEvent
+    public static void onServerStopping(ServerStoppingEvent event) {
+        LavaWalkerManager.clearAll();
+        SoulSigilManager.clearAll();
     }
 
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
         if (event.getEntityLiving() instanceof Player player) {
             ManiaManager.discard(player);
+            LavaWalkerManager.discard(player);
+            SoulSigilManager.clearCharge(player.getUUID());
             CompoundTag data = player.getPersistentData();
             data.remove(MOLTEN_FLAME_UNTIL);
             data.remove(MOLTEN_FLAME_DURATION);

@@ -26,10 +26,11 @@ import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 import java.util.List;
 
-/** 灵锻: right-clicking a block performs the Infernal Forge's 4-block earthquake, with the same 80-tick cooldown. */
+/** 灵锻: right-clicking a block performs the Infernal Forge's earthquake with an expanded radius and its 80-tick cooldown. */
 public class SoulForgingModifier extends SingleLevelModifier implements BlockInteractionModifierHook {
     private static final int COOLDOWN_TICKS = 80;
-    private static final double RADIUS = 4.0;
+    /** Stage-one functional value; kept named so step-two balance can tune it independently of damage. */
+    public static final double EFFECT_RADIUS = 6.0;
 
     @Override
     public InteractionResult afterBlockUse(IToolStackView tool, ModifierEntry modifier, UseOnContext context, InteractionSource source) {
@@ -53,7 +54,7 @@ public class SoulForgingModifier extends SingleLevelModifier implements BlockInt
         float damage = (float)player.getAttributeValue(Attributes.ATTACK_DAMAGE);
 
         server.playSound(null, player.getX(), player.getY(), player.getZ(), SoundEvents.GENERIC_EXPLODE, SoundSource.PLAYERS, 1.5f, 1.0f / (player.getRandom().nextFloat() * 0.4f + 0.8f));
-        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(RADIUS),
+        List<Entity> targets = world.getEntities(player, player.getBoundingBox().inflate(EFFECT_RADIUS),
                 entity -> entity instanceof LivingEntity living && living.isAlive() && !player.isAlliedTo(living));
         for (Entity target : targets) {
             target.hurt(DamageSource.playerAttack(player), damage);
@@ -65,12 +66,12 @@ public class SoulForgingModifier extends SingleLevelModifier implements BlockInt
         }
 
         BlockState below = world.getBlockState(player.blockPosition().below());
-        double points = RADIUS * 4.0;
-        for (double i = 0.0; i < 80.0; i++) {
-            double angle = (i / points) * Math.PI * 2.0;
-            double x = player.getX() + RADIUS * Math.cos(angle);
+        int ringPoints = 80;
+        for (int i = 0; i < ringPoints; i++) {
+            double angle = (i / (double)ringPoints) * Math.PI * 2.0;
+            double x = player.getX() + EFFECT_RADIUS * Math.cos(angle);
             double y = player.getY() + 0.15;
-            double z = player.getZ() + RADIUS * Math.sin(angle);
+            double z = player.getZ() + EFFECT_RADIUS * Math.sin(angle);
             server.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, below), x, y, z, 1, 0.15, 0.15, 0.15, 0.0);
             if (berserk) {
                 server.sendParticles(ParticleTypes.FLAME, x, y, z, 1, 0.15, 0.15, 0.15, 0.0);

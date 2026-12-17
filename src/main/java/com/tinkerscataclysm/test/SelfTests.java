@@ -3,10 +3,13 @@ package com.tinkerscataclysm.test;
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.compat.CataclysmCompat;
 import com.tinkerscataclysm.events.CombatEvents;
+import com.tinkerscataclysm.logic.LavaWalkerManager;
 import com.tinkerscataclysm.modifiers.*;
 import com.tinkerscataclysm.logic.ManiaManager;
 import com.tinkerscataclysm.logic.SoulFlameEffects;
+import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
+import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -39,6 +42,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.common.util.FakePlayer;
 import net.minecraftforge.common.util.FakePlayerFactory;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.registries.ForgeRegistries;
 import slimeknights.mantle.client.TooltipKey;
 import slimeknights.mantle.recipe.container.ISingleStackContainer;
@@ -234,6 +238,8 @@ public final class SelfTests {
         }
         check(own.size() == 11, "expected 11 own recipes (10 modifiers + 1 material assignment), found " + own.size() + ": " + own.keySet());
         check(own.containsKey("tools/materials/ignitium/ingot"), "ignitium ingot material recipe missing");
+        check(own.containsKey("tools/modifiers/ability/lava_walker"), "Lava Walker must be a boots ability recipe");
+        check(!own.containsKey("tools/modifiers/upgrade/lava_walker"), "old leggings-upgrade Lava Walker recipe still exists");
         check(own.keySet().stream().noneMatch(path -> path.contains("smeltery") || path.contains("casting") || path.contains("melting")), "server-only edition must not include smeltery recipes: " + own.keySet());
 
         // Verify Tinkers actually parsed the sized ingredients, slots and max levels the way the data files specify.
@@ -266,7 +272,7 @@ public final class SelfTests {
                 var display = recipe.getDisplayItems(i);
                 check(!display.isEmpty() && display.get(0).getCount() == counts[i], name + " input " + i + " parsed count is wrong: " + (display.isEmpty() ? "empty" : display.get(0).getCount()));
             }
-            boolean ability = name.equals("burning_blood") || name.equals("unburned_soul") || name.equals("molten_flame") || name.equals("monstrous") || name.equals("soul_forging");
+            boolean ability = name.equals("burning_blood") || name.equals("unburned_soul") || name.equals("molten_flame") || name.equals("monstrous") || name.equals("soul_forging") || name.equals("lava_walker");
             check(recipe.getSlotType() == (ability ? SlotType.ABILITY : SlotType.UPGRADE), name + " has wrong slot type");
             check(recipe.getSlots() != null && recipe.getSlots().getCount() == 1, name + " must consume one slot");
             check(recipe.getMaxLevel() == (name.equals("void_erosion") ? 5 : 1), name + " parsed max level is wrong: " + recipe.getMaxLevel());
@@ -469,13 +475,21 @@ public final class SelfTests {
         check(Math.abs(five - 11.5f) < 0.001f, "level 5 should add 1.5: " + five);
     }
 
+    private static Flame_Strike_Entity findVisualSigil(ServerLevel level, FakePlayer fake) {
+        return level.getEntitiesOfClass(Flame_Strike_Entity.class, fake.getBoundingBox().inflate(6.0),
+                entity -> entity.getTags().contains(SoulSigilManager.VISUAL_TAG)).stream().findFirst().orElse(null);
+    }
+
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
         resetPlayer(fake);
         check(SoulFlameEffects.chargeRatio(10) == 0.05f, "10 ticks should map to minimum power 0.05");
         check(Math.abs(SoulFlameEffects.chargeRatio(100) - 0.5f) < 0.0001f, "100 ticks should map to power 0.5");
         check(SoulFlameEffects.chargeRatio(200) == 1.0f && SoulFlameEffects.chargeRatio(2000) == 1.0f, "power should cap at 1.0");
+        check(SoulFlameEffects.chargeSigilRadius(0.0f) == SoulFlameEffects.CHARGE_SIGIL_MIN_RADIUS, "minimum charge sigil radius differs");
+        check(SoulFlameEffects.chargeSigilRadius(1.0f) == SoulFlameEffects.CHARGE_SIGIL_MAX_RADIUS, "maximum charge sigil radius differs");
 
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        if ((fake.tickCount & 1) != 0) fake.tickCount++;
         ItemStack sword = makeTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
         fake.setItemSlot(EquipmentSlot.MAINHAND, sword);
         ToolStack tool = ToolStack.from(sword);
@@ -486,6 +500,11 @@ public final class SelfTests {
         check(use.consumesAction(), "right-click charge did not start");
         check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
         tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
+        modifier.onUsingTick(tool, entry, fake, 0);
+        check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm soul sigil preview");
+        Flame_Strike_Entity preview = findVisualSigil(level, fake);
+        check(preview != null && preview.isSoul() && preview.isWaiting(), "charge preview is not a waiting blue Flame Strike sigil");
+        check(Math.abs(preview.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + preview.getRadius());
         LivingHurtEvent event = new LivingHurtEvent(fake, DamageSource.GENERIC, 20.0f);
         MinecraftForge.EVENT_BUS.post(event);
         check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10, got " + event.getAmount());
@@ -497,6 +516,11 @@ public final class SelfTests {
             ModifierUtil.finishUsingItem(tool);
             fake.stopUsingItem();
             check(stopped && !UnburnedSoulModifier.isCharging(fake), "charging state was not cleared on release");
+            check(!SoulSigilManager.hasCharge(fake.getUUID()) && preview.isRemoved(), "releasing did not remove the charge preview sigil");
+            check(SoulSigilManager.activeTransientCount() >= 1, "release did not summon a Cataclysm soul sigil");
+            Flame_Strike_Entity summoned = findVisualSigil(level, fake);
+            check(summoned != null && summoned.isSoul() && summoned.isWaiting(), "summoned circle is not the boss's waiting soul sigil");
+            check(Math.abs(summoned.getRadius() - 2.55f) < 0.01f, "summoned sigil should use the charged AoE radius, got " + summoned.getRadius());
             check(target.getHealth() < before || !target.isAlive(), "release explosion did not damage nearby target (before=" + before + ")");
             check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "empowered critical window not started");
             float power = fake.getPersistentData().getFloat(UnburnedSoulModifier.EMPOWERED_POWER);
@@ -505,11 +529,13 @@ public final class SelfTests {
             Zombie critTarget = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 2.5);
             try {
                 float critBefore = critTarget.getHealth();
+                int beforeCritSigils = SoulSigilManager.activeTransientCount();
                 ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
                 modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
                 check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "empowered critical did not trigger its explosion");
+                check(SoulSigilManager.activeTransientCount() == beforeCritSigils + 1, "empowered critical did not summon another soul sigil");
             } finally { critTarget.discard(); }
-        } finally { target.discard(); resetPlayer(fake); }
+        } finally { SoulSigilManager.clearAll(); target.discard(); resetPlayer(fake); }
     }
 
     private static void testScorching(ServerLevel level, FakePlayer fake) {
@@ -527,9 +553,12 @@ public final class SelfTests {
         check(chest.getItem().canElytraFly(chest, fake), "volatile ELYTRA flag missing; armor cannot start elytra flight");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the armor-interact call");
         check(!ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere off");
-        check(modifier.elytraFlightTick(tool, entry, fake, 2), "disabled state should stop flying on server");
+        check(!chest.getItem().canElytraFly(chest, fake), "disabled wing still exposes ELYTRA to the client-side canElytraFly check");
+        check(modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 2), "disabled state should stop flying");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the second armor-interact call");
         check(ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere back on");
+        check(chest.getItem().canElytraFly(chest, fake), "re-enabled wing did not restore the ELYTRA flag");
+        check(!modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 3), "re-enabled state should keep flying");
         resetPlayer(fake);
     }
 
@@ -547,11 +576,34 @@ public final class SelfTests {
             fake.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.0);
             double fluidHeight = fake.getFluidHeight(FluidTags.LAVA);
             check(fluidHeight > 0.0 && fluidHeight <= 0.5, "test setup: expected 0 < lava height <= 0.5, got " + fluidHeight);
-            ItemStack leggings = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.LEGGINGS).asItem(), Modifiers.LAVA_WALKER_ID);
             LavaWalkerModifier modifier = new LavaWalkerModifier();
-            modifier.onInventoryTick(ToolStack.from(leggings), new ModifierEntry(Modifiers.LAVA_WALKER_ID, 1), level, fake, 1, false, true, leggings);
+            ModifierEntry entry = new ModifierEntry(Modifiers.LAVA_WALKER_ID, 1);
+            ItemStack leggings = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.LEGGINGS).asItem(), Modifiers.LAVA_WALKER_ID);
+            fake.setItemSlot(EquipmentSlot.LEGS, leggings);
+            check(!LavaWalkerModifier.isActive(fake), "Lava Walker must not activate from the leggings slot");
+            modifier.onInventoryTick(ToolStack.from(leggings), entry, level, fake, 1, false, true, leggings);
+            check(!fake.isOnGround() && fake.getDeltaMovement().y < 0.0, "old leggings placement still got lava-walking behavior");
+
+            ItemStack boots = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.BOOTS).asItem(), Modifiers.LAVA_WALKER_ID);
+            fake.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
+            fake.setItemSlot(EquipmentSlot.FEET, boots);
+            check(LavaWalkerModifier.isActive(fake), "Lava Walker did not activate from worn boots");
+            check(LavaWalkerManager.findLavaSupportY(fake) == lavaPos.getY(), "lava surface anchor was not resolved beneath the player");
+            modifier.onInventoryTick(ToolStack.from(boots), entry, level, fake, 0, false, true, boots);
             check(fake.isOnGround(), "Lava Walker did not set the player on ground at the lava surface");
             check(fake.getDeltaMovement().y >= 0.0, "Lava Walker did not cancel downward motion: " + fake.getDeltaMovement().y);
+
+            fake.setRemainingFireTicks(300);
+            LivingAttackEvent protectedAttack = new LivingAttackEvent(fake, DamageSource.LAVA, 4.0f);
+            MinecraftForge.EVENT_BUS.post(protectedAttack);
+            check(protectedAttack.isCanceled(), "active Lava Walker did not cancel a lava damage event");
+            check(fake.getRemainingFireTicks() == 0, "active Lava Walker did not clear the fire ticks set by lavaHurt");
+            fake.setShiftKeyDown(true);
+            check(!LavaWalkerModifier.isActive(fake), "sneaking must disable Lava Walker");
+            LivingAttackEvent sneakAttack = new LivingAttackEvent(fake, DamageSource.LAVA, 4.0f);
+            MinecraftForge.EVENT_BUS.post(sneakAttack);
+            check(!sneakAttack.isCanceled(), "sneaking must allow normal lava damage and sinking");
+            fake.setShiftKeyDown(false);
         } finally {
             level.setBlockAndUpdate(lavaPos, previous);
             resetPlayer(fake);
@@ -563,18 +615,25 @@ public final class SelfTests {
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
         ItemStack toolStack = makeTool(TinkerTools.pickaxe.get(), Modifiers.SOUL_FORGING_ID);
         fake.setItemSlot(EquipmentSlot.MAINHAND, toolStack);
-        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie close = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie expanded = spawnTarget(level, spawn.getX() + 5.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outside = spawnTarget(level, spawn.getX() + 8.0, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         try {
-            float before = zombie.getHealth();
+            check(SoulForgingModifier.EFFECT_RADIUS > 4.0, "Soul Forging radius was not expanded beyond the original quake");
+            float closeBefore = close.getHealth();
+            float expandedBefore = expanded.getHealth();
+            float outsideBefore = outside.getHealth();
             SoulForgingModifier modifier = new SoulForgingModifier();
             ModifierEntry entry = new ModifierEntry(Modifiers.SOUL_FORGING_ID, 1);
             BlockPos hitPos = new BlockPos(spawn.getX(), spawn.getY(), spawn.getZ());
             UseOnContext context = new UseOnContext(fake, InteractionHand.MAIN_HAND, new BlockHitResult(new Vec3(hitPos.getX() + 0.5, hitPos.getY() + 1.0, hitPos.getZ() + 0.5), Direction.UP, hitPos, false));
             InteractionResult result = modifier.afterBlockUse(ToolStack.from(toolStack), entry, context, InteractionSource.RIGHT_CLICK);
             check(result.consumesAction(), "Soul Forging block interaction did not consume");
-            check(zombie.getHealth() < before || !zombie.isAlive(), "Soul Forging quake did not hurt nearby target (before=" + before + ")");
+            check(close.getHealth() < closeBefore || !close.isAlive(), "Soul Forging quake did not hurt close target");
+            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Soul Forging expanded radius did not reach a target beyond the old 4 blocks");
+            check(outside.getHealth() == outsideBefore, "Soul Forging expanded past its intended radius: outside target was hurt");
             check(fake.getCooldowns().isOnCooldown(toolStack.getItem()), "Soul Forging 80-tick cooldown missing");
-        } finally { zombie.discard(); resetPlayer(fake); }
+        } finally { close.discard(); expanded.discard(); outside.discard(); resetPlayer(fake); }
     }
 
     private static void testMonstrous(ServerLevel level, FakePlayer fake, BlockPos spawn) {
@@ -583,15 +642,23 @@ public final class SelfTests {
         fake.setHealth(4.0f);
         ItemStack helmet = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.HELMET).asItem(), Modifiers.MONSTROUS_ID);
         fake.setItemSlot(EquipmentSlot.HEAD, helmet);
-        Zombie zombie = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie close = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie expanded = spawnTarget(level, spawn.getX() + 5.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
+        Zombie outside = spawnTarget(level, spawn.getX() + 8.0, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         try {
-            float before = zombie.getHealth();
+            check(MonstrousModifier.EXPLOSION_POWER < 1.5f, "Monstrous explosion power was not reduced from the helm baseline");
+            check(MonstrousModifier.EFFECT_RADIUS > 4.0, "Monstrous effect radius was not expanded beyond the helm baseline");
+            float closeBefore = close.getHealth();
+            float expandedBefore = expanded.getHealth();
+            float outsideBefore = outside.getHealth();
             MonstrousModifier modifier = new MonstrousModifier();
             ModifierEntry entry = new ModifierEntry(Modifiers.MONSTROUS_ID, 1);
             modifier.onInventoryTick(ToolStack.from(helmet), entry, level, fake, 3, false, true, helmet);
-            check(zombie.getHealth() < before || !zombie.isAlive(), "Monstrous blast did not hurt nearby target (before=" + before + ")");
+            check(close.getHealth() < closeBefore || !close.isAlive(), "Monstrous blast did not hurt close target");
+            check(expanded.getHealth() < expandedBefore || !expanded.isAlive(), "Monstrous expanded radius did not reach a target beyond the old 4 blocks");
+            check(outside.getHealth() == outsideBefore, "Monstrous expanded past its intended radius: outside target was hurt");
             check(fake.hasEffect(CataclysmCompat.monstrous()), "Monstrous effect was not applied");
             check(fake.getPersistentData().getLong("tinkers_cataclysm:monstrous_cooldown_until") > level.getGameTime(), "Monstrous cooldown was not stored");
-        } finally { zombie.discard(); resetPlayer(fake); }
+        } finally { close.discard(); expanded.discard(); outside.discard(); resetPlayer(fake); }
     }
 }

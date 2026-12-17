@@ -14,10 +14,10 @@
     }
   ],
   "tools": {
-    "tag": "tconstruct:modifiable/armor/leggings"
+    "tag": "tconstruct:modifiable/armor/boots"
   },
   "slots": {
-    "upgrades": 1
+    "abilities": 1
   },
   "allow_crystal": true,
   "result": {

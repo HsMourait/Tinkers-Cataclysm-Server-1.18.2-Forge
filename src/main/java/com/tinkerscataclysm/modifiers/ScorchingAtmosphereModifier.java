@@ -1,8 +1,9 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.registry.Modifiers;
-import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.TranslatableComponent;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.sounds.SoundSource;
@@ -19,23 +20,28 @@ import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
 import slimeknights.tconstruct.library.tools.item.ModifiableArmorItem;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 import slimeknights.tconstruct.library.tools.nbt.ModDataNBT;
+import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 /** 灼伤大气: grants elytra flight; Tinkers' leggings-interact key toggles the ability for the wearer. */
 public class ScorchingAtmosphereModifier extends SingleLevelModifier implements ElytraFlightModifierHook {
-    private static final String ENABLED_TAG = "tinkers_cataclysm:scorching_atmosphere_enabled";
+    // Stored on the chestplate rather than the player so the state travels with the armor and, more importantly, is
+    // synchronized as part of the item stack. The client-side canElytraFly check can then see a disabled wing immediately.
+    private static final ResourceLocation DISABLED_TAG = TinkersCataclysm.id("scorching_atmosphere_disabled");
 
     @Override
     public void addVolatileData(ToolRebuildContext context, int level, ModDataNBT volatileData) {
-        // Tinkers' ModifiableArmorItem.canElytraFly checks this volatile data flag on both sides.
-        // The flag is in the rebuilt tool NBT, so vanilla/Tinkers clients can start elytra flight too.
-        volatileData.putBoolean(ModifiableArmorItem.ELYTRA, true);
+        // Tinkers' ModifiableArmorItem.canElytraFly checks this volatile data flag on both sides. Rebuilding the tool
+        // when the key is toggled keeps this flag (and therefore the vanilla client prediction) in sync.
+        if (!context.getPersistentData().getBoolean(DISABLED_TAG)) {
+            volatileData.putBoolean(ModifiableArmorItem.ELYTRA, true);
+        }
     }
 
     @Override
     public boolean elytraFlightTick(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int flightTicks) {
-        // The server is authoritative for the toggle; no custom client code or packet is needed.
-        // Returning true asks Tinkers/Forge to stop flight.
-        return !entity.level.isClientSide && !isEnabled(entity);
+        // Tinkers interprets true as "stop flight". The persistent value is part of the armor stack, so both logical
+        // sides make the same decision; a disabled wing also loses its volatile ELYTRA flag during rebuildStats().
+        return !isEnabled(tool);
     }
 
     @Override
@@ -44,17 +50,35 @@ public class ScorchingAtmosphereModifier extends SingleLevelModifier implements 
         hookBuilder.addHook(this, TinkerHooks.ELYTRA_FLIGHT);
     }
 
+    public static boolean isEnabled(IToolStackView tool) {
+        return !tool.getPersistentData().getBoolean(DISABLED_TAG);
+    }
+
+    /** Reads the toggle from the currently worn chestplate. Missing or non-modifiable chestplates read as enabled. */
     public static boolean isEnabled(LivingEntity entity) {
-        CompoundTag data = entity.getPersistentData();
-        return !data.contains(ENABLED_TAG) || data.getBoolean(ENABLED_TAG);
+        ItemStack chest = entity.getItemBySlot(EquipmentSlot.CHEST);
+        if (ModifierUtil.getModifierLevel(chest, Modifiers.SCORCHING_ATMOSPHERE_ID) <= 0) return true;
+        return isEnabled(ToolStack.from(chest));
     }
 
     /** Called on the server when Tinkers handles a fresh press of its leggings-interact key (see InteractionHandlerMixin). */
     public static void toggle(ServerPlayer player) {
         ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
         if (ModifierUtil.getModifierLevel(chest, Modifiers.SCORCHING_ATMOSPHERE_ID) <= 0) return;
-        boolean enabled = !isEnabled(player);
-        player.getPersistentData().putBoolean(ENABLED_TAG, enabled);
+        ToolStack tool = ToolStack.from(chest);
+        boolean enabled = !isEnabled(tool);
+        tool.getPersistentData().putBoolean(DISABLED_TAG, !enabled);
+        // Re-run the normal Tinkers rebuild: it derives tic_volatile_data from persistent data, so ELYTRA is added or
+        // removed in exactly the same field ModifiableArmorItem.canElytraFly reads on the client.
+        tool.rebuildStats();
+        tool.updateStack(chest);
+        player.setItemSlot(EquipmentSlot.CHEST, chest);
+        // NBT was changed in place on the server; explicitly push the armor slot so the owner's local canElytraFly
+        // predicate and its flight prediction change on the same tick as the server-side state.
+        player.inventoryMenu.broadcastChanges();
+        if (player.containerMenu != player.inventoryMenu) {
+            player.containerMenu.broadcastChanges();
+        }
         player.displayClientMessage(new TranslatableComponent(
                 enabled ? "message.tinkers_cataclysm.scorching_atmosphere.enabled" : "message.tinkers_cataclysm.scorching_atmosphere.disabled"
         ), true);

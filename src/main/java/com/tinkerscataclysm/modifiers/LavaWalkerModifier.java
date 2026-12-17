@@ -1,6 +1,8 @@
 package com.tinkerscataclysm.modifiers;
 
+import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.tags.FluidTags;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
@@ -11,24 +13,36 @@ import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.InventoryTickModifierHook;
 import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
+import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
+import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 /** 熔岩行者: the wearer floats at the lava surface and can walk on it; sneaking lets them sink normally. */
 public class LavaWalkerModifier extends SingleLevelModifier implements InventoryTickModifierHook {
-    private static final String ENABLED_MARKER = "tinkers_cataclysm:lava_walker_active";
+    /** The modifier is a boots ability. Checking the actual feet stack also neutralizes modifiers moved there by old data. */
+    public static boolean isWearing(Player player) {
+        ItemStack boots = player.getItemBySlot(EquipmentSlot.FEET);
+        return ModifierUtil.getModifierLevel(boots, Modifiers.LAVA_WALKER_ID) > 0 && !ToolStack.from(boots).isBroken();
+    }
+
+    /** Same conditions on both logical sides: not sneaking/spectating/flying and no gravity override. */
+    public static boolean isActive(Player player) {
+        return isWearing(player) && !player.isSpectator() && !player.isShiftKeyDown() && !player.isFallFlying()
+                && !player.getAbilities().flying && !player.isNoGravity() && !player.isPassenger();
+    }
 
     @Override
     public void onInventoryTick(IToolStackView tool, ModifierEntry modifier, Level world, LivingEntity holder, int itemSlot, boolean isSelected, boolean isCorrectSlot, ItemStack stack) {
-        if (!isCorrectSlot || !(holder instanceof Player player)) return;
-        if (player.isSpectator() || player.isShiftKeyDown() || player.isFallFlying()) return;
-        if (player.getAbilities().flying || player.isNoGravity()) return;
+        if (!isCorrectSlot || !(holder instanceof Player player) || holder.getItemBySlot(EquipmentSlot.FEET) != stack) return;
+        if (!isActive(player)) return;
 
         double lavaHeight = player.getFluidHeight(FluidTags.LAVA);
         if (lavaHeight <= 0.0) return;
 
         Vec3 motion = player.getDeltaMovement();
         if (lavaHeight <= 0.5) {
-            // Keep the feet on the lava surface. Positive vertical motion (jumping) is left untouched.
+            // Fallback for the tick before the per-player collision platform arrives. Positive vertical motion
+            // (jumping) is left untouched; the client-visible platform removes the lava drag itself.
             if (motion.y < 0.0) {
                 player.setDeltaMovement(motion.x, 0.0, motion.z);
             }
