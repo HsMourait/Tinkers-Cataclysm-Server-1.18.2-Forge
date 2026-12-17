@@ -11,6 +11,7 @@ public final class Modifiers {
 
     public static final ModifierDeferredRegister REGISTER = ModifierDeferredRegister.create(TinkersCataclysm.MOD_ID);
 
+    public static final ModifierId CATACLYSM_ID = new ModifierId(TinkersCataclysm.MOD_ID, "cataclysm");
     public static final ModifierId BLAZING_SOUL_ID = new ModifierId(TinkersCataclysm.MOD_ID, "blazing_soul");
     public static final ModifierId MANIA_ID = new ModifierId(TinkersCataclysm.MOD_ID, "mania");
     public static final ModifierId BURNING_BLOOD_ID = new ModifierId(TinkersCataclysm.MOD_ID, "burning_blood");
@@ -24,6 +25,7 @@ public final class Modifiers {
     public static final ModifierId SOUL_FORGING_ID = new ModifierId(TinkersCataclysm.MOD_ID, "soul_forging");
     public static final ModifierId VOID_EROSION_ID = new ModifierId(TinkersCataclysm.MOD_ID, "void_erosion");
 
+    public static final StaticModifier<CataclysmModifier> CATACLYSM = REGISTER.register("cataclysm", CataclysmModifier::new);
     public static final StaticModifier<BlazingSoulModifier> BLAZING_SOUL = REGISTER.register("blazing_soul", BlazingSoulModifier::new);
     public static final StaticModifier<ManiaModifier> MANIA = REGISTER.register("mania", ManiaModifier::new);
     public static final StaticModifier<BurningBloodModifier> BURNING_BLOOD = REGISTER.register("burning_blood", BurningBloodModifier::new);

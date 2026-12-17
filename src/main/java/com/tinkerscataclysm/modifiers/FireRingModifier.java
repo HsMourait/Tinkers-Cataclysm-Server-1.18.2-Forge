@@ -8,13 +8,12 @@ import net.minecraft.world.entity.LivingEntity;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.combat.DamageTakenModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.context.EquipmentContext;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 /** 火环: attackers are set on fire; 20% of hits add one Blazing Brand stack. */
-public class FireRingModifier extends SingleLevelModifier implements DamageTakenModifierHook {
+public class FireRingModifier extends CataclysmDerivedModifier implements DamageTakenModifierHook {
     private static final float BRAND_CHANCE = 0.20f;
 
     @Override

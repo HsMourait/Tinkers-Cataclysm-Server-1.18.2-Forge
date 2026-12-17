@@ -22,7 +22,6 @@ import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.combat.MeleeHitModifierHook;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.GeneralInteractionModifierHook;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.InteractionSource;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.context.ToolAttackContext;
 import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
@@ -37,7 +36,7 @@ import java.util.UUID;
  * immediately, but the stationary sigil is not shown and release does nothing until 1.5 seconds have elapsed. Releasing
  * after that resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers critical hits.
  */
-public class UnburnedSoulModifier extends SingleLevelModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
+public class UnburnedSoulModifier extends CataclysmDerivedModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
     private static final ResourceLocation CHARGING = TinkersCataclysm.id("unburned_soul_charging");
     private static final ResourceLocation CHARGE_START = TinkersCataclysm.id("unburned_soul_start");
     public static final String EMPOWERED_UNTIL = "tinkers_cataclysm:unburned_soul_until";

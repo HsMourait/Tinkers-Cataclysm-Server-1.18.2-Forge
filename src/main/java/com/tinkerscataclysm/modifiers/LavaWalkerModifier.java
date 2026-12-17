@@ -11,14 +11,13 @@ import net.minecraft.world.phys.Vec3;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.InventoryTickModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 /** 熔岩行者: the wearer floats at the lava surface and can walk on it; sneaking lets them sink normally. */
-public class LavaWalkerModifier extends SingleLevelModifier implements InventoryTickModifierHook {
+public class LavaWalkerModifier extends CataclysmDerivedModifier implements InventoryTickModifierHook {
     /** The modifier is a boots ability. Checking the actual feet stack also neutralizes modifiers moved there by old data. */
     public static boolean isWearing(Player player) {
         ItemStack boots = player.getItemBySlot(EquipmentSlot.FEET);

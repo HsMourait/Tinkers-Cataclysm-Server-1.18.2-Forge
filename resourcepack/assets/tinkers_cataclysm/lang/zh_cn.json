@@ -1,6 +1,9 @@
 {
   "material.tinkers_cataclysm.ignitium": "腾炎",
   "material.tinkers_cataclysm.ignitium.flavor": "在这里？为什么会变成这样呢...",
+  "modifier.tinkers_cataclysm.cataclysm": "灾变",
+  "modifier.tinkers_cataclysm.cataclysm.flavor": "并非凡物",
+  "modifier.tinkers_cataclysm.cataclysm.description": "如下界合金那般不毁于火焰，也不再会损毁。",
   "modifier.tinkers_cataclysm.blazing_soul": "炽魂",
   "modifier.tinkers_cataclysm.blazing_soul.flavor": "热熔胶？",
   "modifier.tinkers_cataclysm.blazing_soul.description": "暴击时，对目标施加炽热烙印。",

@@ -12,14 +12,13 @@ import net.minecraft.world.level.Level;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.InventoryTickModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 import java.util.List;
 
 /** 骇人之恶: low-health Monstrous effect with a wider area and a deliberately weaker vanilla blast than the helm. */
-public class MonstrousModifier extends SingleLevelModifier implements InventoryTickModifierHook {
+public class MonstrousModifier extends CataclysmDerivedModifier implements InventoryTickModifierHook {
     private static final String COOLDOWN_UNTIL = "tinkers_cataclysm:monstrous_cooldown_until";
     private static final int COOLDOWN_TICKS = 350;
     /** Stage-one functional values. Kept separate from the explosion power so step-two balance can tune them independently. */

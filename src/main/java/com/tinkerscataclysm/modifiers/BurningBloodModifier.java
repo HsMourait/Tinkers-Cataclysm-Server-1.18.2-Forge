@@ -10,7 +10,6 @@ import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.ProjectileHitModifierHook;
 import slimeknights.tconstruct.library.modifiers.hook.combat.MeleeHitModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.context.ToolAttackContext;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
@@ -20,7 +19,7 @@ import slimeknights.tconstruct.library.tools.nbt.NamespacedNBT;
 import javax.annotation.Nullable;
 
 /** 燃烧之血: attacking a branded target heals 5 HP per Blazing Brand level, like Ignis. */
-public class BurningBloodModifier extends SingleLevelModifier implements MeleeHitModifierHook, ProjectileHitModifierHook {
+public class BurningBloodModifier extends CataclysmDerivedModifier implements MeleeHitModifierHook, ProjectileHitModifierHook {
     @Override
     public int getPriority() {
         return 150; // heal before same-hit brand traits add a stack

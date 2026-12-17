@@ -67,14 +67,18 @@ import slimeknights.tconstruct.library.tools.part.IMaterialItem;
 import slimeknights.tconstruct.library.tools.context.EquipmentContext;
 import slimeknights.tconstruct.library.tools.context.ToolAttackContext;
 import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
+import slimeknights.tconstruct.library.tools.helper.ToolDamageUtil;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
+import slimeknights.tconstruct.library.tools.nbt.MaterialNBT;
 import slimeknights.tconstruct.library.tools.nbt.ModifierNBT;
 import slimeknights.tconstruct.library.tools.nbt.NamespacedNBT;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
+import slimeknights.tconstruct.library.tools.stat.ToolStats;
 import slimeknights.tconstruct.tables.TinkerTables;
 import slimeknights.tconstruct.tools.TinkerTools;
 import slimeknights.tconstruct.tools.item.ArmorSlotType;
 import slimeknights.tconstruct.tools.logic.InteractionHandler;
+import slimeknights.tconstruct.tools.stats.ExtraMaterialStats;
 import slimeknights.tconstruct.tools.stats.GripMaterialStats;
 import slimeknights.tconstruct.tools.stats.HeadMaterialStats;
 import slimeknights.tconstruct.tools.stats.LimbMaterialStats;
@@ -105,6 +109,7 @@ public final class SelfTests {
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
 
         test(results, "registries and material data", SelfTests::testRegistries);
+        test(results, "Cataclysm binding, built-in gifts and derivation", () -> testCataclysm(fake));
         test(results, "craftable tier 1 material at the Part Builder", () -> testPartBuilding(level));
         test(results, "all 11 recipes present with no smeltery recipes", () -> testRecipes(level));
         test(results, "blazing brand stacking", () -> testBrand(level, spawn));
@@ -172,6 +177,24 @@ public final class SelfTests {
         return makeTool(item, new ModifierId[]{modifier}, new int[]{1});
     }
 
+    /** Builds a test tool with deterministic, trait-neutral gold parts instead of Tinkers' random default materials. */
+    private static ItemStack makeStableTool(Item item, ModifierId[] modifiers, int[] levels) {
+        ItemStack stack = new ItemStack(item);
+        ToolStack tool = ToolStack.from(stack);
+        tool.ensureHasData();
+        IMaterial gold = MaterialRegistry.getMaterial(new MaterialId("tconstruct", "gold"));
+        MaterialNBT.Builder materials = MaterialNBT.builder();
+        for (int i = 0; i < tool.getMaterials().size(); i++) materials.add(gold);
+        tool.setMaterials(materials.build());
+        for (int i = 0; i < modifiers.length; i++) tool.addModifier(modifiers[i], levels[i]);
+        tool.rebuildStats();
+        return tool.updateStack(stack);
+    }
+
+    private static ItemStack makeStableTool(Item item, ModifierId modifier) {
+        return makeStableTool(item, new ModifierId[]{modifier}, new int[]{1});
+    }
+
     private static Zombie spawnTarget(ServerLevel level, double x, double y, double z) {
         Zombie zombie = EntityType.ZOMBIE.create(level);
         if (zombie == null) throw new AssertionError("Could not create zombie");
@@ -192,15 +215,17 @@ public final class SelfTests {
         IMaterial material = MaterialRegistry.getMaterial(materialId);
         check(material != IMaterial.UNKNOWN && material.getTier() == 1 && material.isCraftable(), "ignitium material must be craftable and tier 1");
         IMaterialRegistry registry = MaterialRegistry.getInstance();
+        check(registry.getMaterialStats(materialId, ExtraMaterialStats.ID).isPresent(), "binding stats missing");
         check(registry.getMaterialStats(materialId, HeadMaterialStats.ID).isPresent(), "head stats missing");
         check(registry.getMaterialStats(materialId, LimbMaterialStats.ID).isPresent(), "limb stats missing");
         check(registry.getMaterialStats(materialId, GripMaterialStats.ID).isPresent(), "grip stats missing");
         check(registry.getMaterialStats(materialId, RepairKitStats.ID).isPresent(), "repair kit stats missing");
+        check(hasTrait(registry.getTraits(materialId, ExtraMaterialStats.ID), Modifiers.CATACLYSM_ID), "binding lacks Cataclysm");
         check(hasTrait(registry.getTraits(materialId, HeadMaterialStats.ID), Modifiers.BLAZING_SOUL_ID), "head lacks Blazing Soul");
         check(hasTrait(registry.getTraits(materialId, LimbMaterialStats.ID), Modifiers.BLAZING_SOUL_ID), "limb lacks Blazing Soul");
         check(hasTrait(registry.getTraits(materialId, GripMaterialStats.ID), Modifiers.MANIA_ID), "grip lacks Mania");
         check(hasTrait(registry.getTraits(materialId, HeadMaterialStats.ID), Modifiers.MANIA_ID) == false, "head unexpectedly has Mania");
-        ModifierId[] modifierIds = {Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID, Modifiers.UNBURNED_SOUL_ID, Modifiers.MOLTEN_FLAME_ID, Modifiers.LAVA_SIGHT_ID, Modifiers.SCORCHING_ATMOSPHERE_ID, Modifiers.FIRE_RING_ID, Modifiers.LAVA_WALKER_ID, Modifiers.MONSTROUS_ID, Modifiers.SOUL_FORGING_ID, Modifiers.VOID_EROSION_ID};
+        ModifierId[] modifierIds = {Modifiers.CATACLYSM_ID, Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID, Modifiers.UNBURNED_SOUL_ID, Modifiers.MOLTEN_FLAME_ID, Modifiers.LAVA_SIGHT_ID, Modifiers.SCORCHING_ATMOSPHERE_ID, Modifiers.FIRE_RING_ID, Modifiers.LAVA_WALKER_ID, Modifiers.MONSTROUS_ID, Modifiers.SOUL_FORGING_ID, Modifiers.VOID_EROSION_ID};
         for (ModifierId id : modifierIds) {
             check(ModifierManager.getValue(id).getId().equals(id), "modifier not registered: " + id);
             check(!(ModifierManager.getValue(id) instanceof ComposableModifier), "server-side modifier unexpectedly resolved to a display stub: " + id);
@@ -210,6 +235,9 @@ public final class SelfTests {
         check(ForgeRegistries.BLOCKS.getKeys().stream().noneMatch(key -> key.getNamespace().equals(TinkersCataclysm.MOD_ID)), "server-only edition must not register blocks");
         check(ForgeRegistries.FLUIDS.getKeys().stream().noneMatch(key -> key.getNamespace().equals(TinkersCataclysm.MOD_ID)), "server-only edition must not register fluids");
         // Verify each static modifier registered the hooks it implements with Tinkers.
+        check(!Modifiers.CATACLYSM.get().getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "Cataclysm must not derive any trait");
+        check(Modifiers.CATACLYSM.get().getHooks().hasHook(TinkerHooks.TOOL_STATS) && Modifiers.CATACLYSM.get().getHooks().hasHook(TinkerHooks.TOOL_DAMAGE) && Modifiers.CATACLYSM.get().getHooks().hasHook(TinkerHooks.VOLATILE_DATA), "Cataclysm direct effect modules did not register their native hooks");
+        check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "Blazing Soul MODIFIER_TRAITS hook missing");
         check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_LAUNCH) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Blazing Soul hooks missing");
         check(Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Burning Blood hooks missing");
         check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT), "Unburned Soul hooks missing");
@@ -220,12 +248,74 @@ public final class SelfTests {
         check(Modifiers.MONSTROUS.get().getHooks().hasHook(TinkerHooks.INVENTORY_TICK), "Monstrous INVENTORY_TICK hook missing");
         check(Modifiers.SOUL_FORGING.get().getHooks().hasHook(TinkerHooks.BLOCK_INTERACT), "Soul Forging BLOCK_INTERACT hook missing");
         check(Modifiers.VOID_EROSION.get().getHooks().hasHook(TinkerHooks.MELEE_DAMAGE), "Void Erosion MELEE_DAMAGE hook missing");
+        check(!Modifiers.VOID_EROSION.get().getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "Void Erosion must not derive Cataclysm");
+        ModifierId[] cataclysmDerived = {Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID, Modifiers.UNBURNED_SOUL_ID, Modifiers.MOLTEN_FLAME_ID, Modifiers.LAVA_SIGHT_ID, Modifiers.SCORCHING_ATMOSPHERE_ID, Modifiers.FIRE_RING_ID, Modifiers.LAVA_WALKER_ID, Modifiers.MONSTROUS_ID, Modifiers.SOUL_FORGING_ID};
+        for (ModifierId id : cataclysmDerived) {
+            check(ModifierManager.getValue(id).getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "modifier does not derive Cataclysm: " + id);
+        }
         check(!ForgeRegistries.ITEMS.containsKey(TinkersCataclysm.id("molten_ignitium_bucket")), "removed molten ignitium bucket is still registered");
         check(CataclysmCompat.blazingBrand() != null, "Cataclysm blazing_brand effect missing");
     }
 
     private static boolean hasTrait(List<ModifierEntry> traits, ModifierId id) {
         return traits.stream().anyMatch(entry -> entry.matches(id));
+    }
+
+    private static void testCataclysm(FakePlayer fake) {
+        resetPlayer(fake);
+        ModifierId netherite = new ModifierId("tconstruct", "netherite");
+        ModifierId unbreakable = new ModifierId("tconstruct", "unbreakable");
+        try {
+            ItemStack plainStack = makeStableTool(TinkerTools.sword.get(), new ModifierId[0], new int[0]);
+            ToolStack plainTool = ToolStack.from(plainStack);
+            ItemStack cataclysmStack = makeStableTool(TinkerTools.sword.get(), Modifiers.CATACLYSM_ID);
+            ToolStack cataclysmTool = ToolStack.from(cataclysmStack);
+            check(cataclysmTool.getUpgrades().getLevel(Modifiers.CATACLYSM_ID) == 1, "Cataclysm was not stored as its single raw modifier");
+            check(cataclysmTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "Cataclysm is missing from the effective modifier list");
+            check(cataclysmTool.getModifiers().getLevel(netherite) == 0 && cataclysmTool.getModifiers().getLevel(unbreakable) == 0, "Cataclysm must implement the effects directly, not grant Netherite or Unbreakable traits");
+            check(cataclysmTool.getVolatileData().getBoolean(new ResourceLocation("tconstruct", "indestructible")), "Cataclysm's Netherite-style fire-immunity flag is missing");
+
+            ItemStack builtInsStack = makeStableTool(TinkerTools.sword.get(), new ModifierId[]{netherite, unbreakable}, new int[]{1, 1});
+            ToolStack builtInsTool = ToolStack.from(builtInsStack);
+            check(builtInsTool.getModifiers().getLevel(netherite) == 1 && builtInsTool.getModifiers().getLevel(unbreakable) == 1, "built-in effect reference tool was not constructed");
+            check(cataclysmTool.getStats().serializeToNBT().equals(builtInsTool.getStats().serializeToNBT()), "Cataclysm stats differ from Netherite + Unbreakable on identical materials: Cataclysm=" + cataclysmTool.getStats() + ", reference=" + builtInsTool.getStats() + ", plain=" + plainTool.getStats());
+            check(!ToolDamageUtil.damage(cataclysmTool, 100, fake, cataclysmStack) && cataclysmTool.getDamage() == 0, "Cataclysm direct Unbreakable effect did not prevent tool damage");
+
+            check(plainTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 0 && plainTool.getModifiers().getLevel(netherite) == 0 && plainTool.getModifiers().getLevel(unbreakable) == 0, "plain identical-material control unexpectedly has one of the tested traits");
+            check(plainTool.getStats().get(ToolStats.DURABILITY) < cataclysmTool.getStats().get(ToolStats.DURABILITY), "Cataclysm's direct Netherite durability boost is missing");
+            check(plainTool.getStats().get(ToolStats.ATTACK_DAMAGE) < cataclysmTool.getStats().get(ToolStats.ATTACK_DAMAGE), "Cataclysm's direct Netherite attack boost is missing");
+            check(plainTool.getStats().get(ToolStats.MINING_SPEED) < cataclysmTool.getStats().get(ToolStats.MINING_SPEED), "Cataclysm's direct Netherite mining-speed boost is missing");
+            ToolDamageUtil.damage(plainTool, 10, fake, plainStack);
+            check(plainTool.getDamage() > 0, "identical-material control without Cataclysm should lose durability, got " + plainTool.getDamage());
+
+            ItemStack voidStack = makeStableTool(TinkerTools.sword.get(), Modifiers.VOID_EROSION_ID);
+            ToolStack voidTool = ToolStack.from(voidStack);
+            check(voidTool.getUpgrades().getLevel(Modifiers.VOID_EROSION_ID) == 1, "Void Erosion control tool was not built");
+            check(voidTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 0 && voidTool.getModifiers().getLevel(netherite) == 0 && voidTool.getModifiers().getLevel(unbreakable) == 0, "Void Erosion must not derive Cataclysm or any Netherite/Unbreakable trait");
+            check(voidTool.getVolatileData().getBoolean(new ResourceLocation("tconstruct", "indestructible")) == false, "Void Erosion unexpectedly gained the fire-immunity flag");
+
+            ModifierId[] derivedSources = {Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID, Modifiers.UNBURNED_SOUL_ID, Modifiers.MOLTEN_FLAME_ID, Modifiers.LAVA_SIGHT_ID, Modifiers.SCORCHING_ATMOSPHERE_ID, Modifiers.FIRE_RING_ID, Modifiers.LAVA_WALKER_ID, Modifiers.MONSTROUS_ID, Modifiers.SOUL_FORGING_ID};
+            for (ModifierId source : derivedSources) {
+                ToolStack derived = ToolStack.from(makeStableTool(TinkerTools.sword.get(), source));
+                check(derived.getUpgrades().getLevel(source) == 1 && derived.getUpgrades().getLevel(Modifiers.CATACLYSM_ID) == 0, "source upgrade storage changed for " + source);
+                check(derived.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "modifier did not derive exactly one Cataclysm: " + source);
+                check(derived.getModifiers().getLevel(netherite) == 0 && derived.getModifiers().getLevel(unbreakable) == 0, "derived Cataclysm unexpectedly exposed Netherite/Unbreakable as traits for " + source);
+                check(derived.getVolatileData().getBoolean(new ResourceLocation("tconstruct", "indestructible")), "derived Cataclysm lacks fire immunity for " + source);
+                check(derived.getStats().get(ToolStats.DURABILITY) > plainTool.getStats().get(ToolStats.DURABILITY), "derived Cataclysm lacks the Netherite durability boost for " + source);
+            }
+
+            ToolStack multi = ToolStack.from(makeStableTool(TinkerTools.sword.get(), new ModifierId[]{Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID}, new int[]{1, 1}));
+            check(multi.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "several derived sources stacked Cataclysm levels");
+            ToolStack triple = ToolStack.from(makeStableTool(TinkerTools.sword.get(), new ModifierId[]{Modifiers.BLAZING_SOUL_ID, Modifiers.MANIA_ID, Modifiers.BURNING_BLOOD_ID}, new int[]{1, 1, 1}));
+            check(triple.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "three derived sources stacked Cataclysm levels");
+            check(triple.getUpgrades().getLevel(Modifiers.CATACLYSM_ID) == 0, "derived Cataclysm was stored as a real upgrade");
+            ToolStack explicitAndSource = ToolStack.from(makeStableTool(TinkerTools.sword.get(), new ModifierId[]{Modifiers.CATACLYSM_ID, Modifiers.MANIA_ID}, new int[]{1, 1}));
+            check(explicitAndSource.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "existing Cataclysm plus a derived source stacked Cataclysm levels");
+            ToolStack explicit = ToolStack.from(makeStableTool(TinkerTools.sword.get(), new ModifierId[]{Modifiers.UNBURNED_SOUL_ID, netherite, unbreakable}, new int[]{1, 1, 1}));
+            check(explicit.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1 && explicit.getModifiers().getLevel(netherite) == 1 && explicit.getModifiers().getLevel(unbreakable) == 1, "real Netherite/Unbreakable upgrades were lost when Cataclysm was derived");
+        } finally {
+            resetPlayer(fake);
+        }
     }
 
     private static void testRecipes(ServerLevel level) {

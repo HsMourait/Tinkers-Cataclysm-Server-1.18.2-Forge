@@ -13,7 +13,6 @@ import net.minecraft.world.item.ItemStack;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.ElytraFlightModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.context.ToolRebuildContext;
 import slimeknights.tconstruct.library.tools.helper.ModifierUtil;
@@ -23,7 +22,7 @@ import slimeknights.tconstruct.library.tools.nbt.ModDataNBT;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 /** 灼伤大气: grants elytra flight; Tinkers' leggings-interact key toggles the ability for the wearer. */
-public class ScorchingAtmosphereModifier extends SingleLevelModifier implements ElytraFlightModifierHook {
+public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implements ElytraFlightModifierHook {
     // Stored on the chestplate rather than the player so the state travels with the armor and, more importantly, is
     // synchronized as part of the item stack. The client-side canElytraFly check can then see a disabled wing immediately.
     private static final ResourceLocation DISABLED_TAG = TinkersCataclysm.id("scorching_atmosphere_disabled");

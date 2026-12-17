@@ -23,6 +23,12 @@
         "name": "tinkers_cataclysm:mania",
         "level": 1
       }
+    ],
+    "tconstruct:extra": [
+      {
+        "name": "tinkers_cataclysm:cataclysm",
+        "level": 1
+      }
     ]
   }
 }

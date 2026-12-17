@@ -1,6 +1,9 @@
 {
   "material.tinkers_cataclysm.ignitium": "Ignitium",
   "material.tinkers_cataclysm.ignitium.flavor": "Here? Why did it turn out like this...",
+  "modifier.tinkers_cataclysm.cataclysm": "Cataclysm",
+  "modifier.tinkers_cataclysm.cataclysm.flavor": "Not of mortal make.",
+  "modifier.tinkers_cataclysm.cataclysm.description": "Like netherite, it is not destroyed by fire and will never break.",
   "modifier.tinkers_cataclysm.blazing_soul": "Blazing Soul",
   "modifier.tinkers_cataclysm.blazing_soul.flavor": "Hot glue?",
   "modifier.tinkers_cataclysm.blazing_soul.description": "On a critical hit, inflict Blazing Brand on the target.",

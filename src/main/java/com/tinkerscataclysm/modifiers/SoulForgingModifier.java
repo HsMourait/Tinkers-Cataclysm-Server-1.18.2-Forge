@@ -20,14 +20,13 @@ import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.BlockInteractionModifierHook;
 import slimeknights.tconstruct.library.modifiers.hook.interaction.InteractionSource;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 import java.util.List;
 
 /** 灵锻: right-clicking a block performs the Infernal Forge's earthquake with an expanded radius and its 80-tick cooldown. */
-public class SoulForgingModifier extends SingleLevelModifier implements BlockInteractionModifierHook {
+public class SoulForgingModifier extends CataclysmDerivedModifier implements BlockInteractionModifierHook {
     private static final int COOLDOWN_TICKS = 80;
     /** Stage-one functional value; kept named so step-two balance can tune it independently of damage. */
     public static final double EFFECT_RADIUS = 6.0;

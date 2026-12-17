@@ -7,13 +7,12 @@ import net.minecraft.world.entity.LivingEntity;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
 import slimeknights.tconstruct.library.modifiers.hook.combat.DamageDealtModifierHook;
-import slimeknights.tconstruct.library.modifiers.impl.SingleLevelModifier;
 import slimeknights.tconstruct.library.modifiers.util.ModifierHookMap;
 import slimeknights.tconstruct.library.tools.context.EquipmentContext;
 import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 
 /** 熔岩明视（服务端版）: attacks brand the target on a 10 second cooldown. The client-only lava fog effect is intentionally omitted. */
-public class LavaSightModifier extends SingleLevelModifier implements DamageDealtModifierHook {
+public class LavaSightModifier extends CataclysmDerivedModifier implements DamageDealtModifierHook {
     private static final String COOLDOWN_UNTIL = "tinkers_cataclysm:lava_sight_cooldown_until";
     private static final long COOLDOWN_TICKS = 10L * 20L;
 
