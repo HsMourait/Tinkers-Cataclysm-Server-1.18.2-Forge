@@ -40,14 +40,14 @@
 - `assets/tinkers_cataclysm/tinkering/materials/ignitium.json`：`grey_to_sprite` 材质生成配置、`metal` 回退与 `FC9600` 回退染色、发光 10。
 - `assets/tinkers_cataclysm/textures/item/materials/generator/ignitium_{crust,ember,blaze}.png`：3 张 32×32 原创程序化调色板素材。
 - `assets/tconstruct/textures/item/tool/**`：由匠魂 3.7.2 灰度部件模板生成的 120 张腾炎专属 PNG（`_tinkers_cataclysm_ignitium.png` 后缀，16×16 或 32×32）。
-- `assets/minecraft/shaders/core/rendertype_beacon_beam.fsh`：原版光束着色器的无雾化覆盖。灾变魂焰法阵复用了这个着色器，默认版本会按距离/雾混色导致青蓝色时淡时亮；资源包版本去掉 `linear_fog`，让法阵颜色稳定。该覆盖仅在启用本可选资源包时生效，也会让原版信标等使用同一着色器的光束不再随距离淡入雾色。
+- `assets/minecraft/shaders/core/rendertype_beacon_beam.{fsh,json}`：原版光束着色器的完整无雾化覆盖。灾变魂焰法阵复用了这个着色器，默认版本会按距离/雾混色导致青蓝色时淡时亮；资源包版本去掉 `linear_fog` 和雾 uniform，让法阵颜色稳定。该覆盖仅在启用本可选资源包时生效，也会让原版信标等使用同一着色器的光束不再随距离淡入雾色。
 - `pack.mcmeta`（资源包格式 8，1.18.2）与 `pack.png`；没有代码，也没有旧的流体贴图。
 
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
 resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.2.zip
-resource-pack-sha1=e43eac7d153a14387a4eb5762a999319181c1de0
+resource-pack-sha1=2aa640a32bf39c3349881c176f97b85fa932946c
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
 ```
@@ -158,15 +158,16 @@ require-resource-pack=true
 
 ### 未焚之魂
 
-- 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力期间在脚下生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）法阵**，半径从 1.2 随蓄力线性长到 3.5。它处于原版实体的主动伤害阶段（`waitTime=0`、`duration=Integer.MAX_VALUE`），会按灾变自身逻辑持续对范围内的敌人结算伤害并施加炽热烙印；不是纯视觉粒子。
-- 蓄力开始即固定玩家位置与高度：给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 的根属性修改器，并记录初始 `(x,y,z)` 锚点。正常按住方向键时仅靠同步到客户端的零移速停止水平移动，**不再每 tick 发送零速度或传送包**，鼠标转动视角完全不受影响；只有跳跃、击退等实际越过锚点时，服务端才把坐标拉回，并且位置包同时把 `Y_ROT`/`X_ROT` 标为相对、旋转差传 0，保留客户端当前朝向，不会把视角拉回旧角度。松开、取消、死亡、退出、换维度或关服时移除修改器并清除锚点，不把冻结带入后续状态。
+- 仅近战主武器可用。主手右键开始蓄力：使用时长设为 `Integer.MAX_VALUE`；蓄力期间在脚下上方约 0.18 格生成**灾变原版 `Flame_Strike_Entity` 的青蓝色魂焰（`soul=true`）外观法阵**，半径从 1.2 随蓄力线性长到 3.5。实体保持灾变等待态（`waitTime=Integer.MAX_VALUE`、`duration=0`），关闭其内置的高频粒子与自带伤害，避免低视角下的粒子雾化造成颜色发虚。
+- 法阵伤害由 `SoulSigilManager` 独立计时：**每 10 tick（0.5 秒）对法阵包围盒内敌人造成 3 点间接魔法伤害并叠加一层 200 tick 的炽热烙印**，不含施放者与盟友。`DAMAGE_INTERVAL_TICKS=10`、`DAMAGE_PER_PULSE=3.0f` 是可直接调整的常量。
+- 蓄力位移不再绑定世界坐标、不再回传位置或清除速度：仅给 `MOVEMENT_SPEED` 添加临时 `MULTIPLY_TOTAL -1` 使常规行走速度归零，并给 `KNOCKBACK_RESISTANCE` 加 `+0.5` 减轻强制位移。**跳跃、击退和外部位移都允许正常发生**，因此没有拉回、没有视角重置，也不需要每 tick 发包；松开、取消、死亡、退出、换维度或关服时两个临时属性修改器都会移除，不会留下定身效果。零移速仍可能让客户端 FOV 在蓄力开始时缓慢回到基础值，这是原版移动速度属性的可见副作用。
 - 每次进入蓄力、无论蓄力是否达到 0.5 秒，结束时都给该工具施加 **200 tick（10 秒）**的冷却；冷却期间右键不会开始蓄力。只有达到 0.5 秒的释放才触发下方原生爆炸与后续暴击强化。
 - 蓄力期间 Forge `LivingHurtEvent` 在任何防护计算前把受到的伤害乘以 0.5。
 - 松开时至少蓄力 10 tick（0.5 秒）才触发；不足 0.5 秒会撤掉法阵，但不爆炸、不进入强化状态。
 - 蓄力比例 `p = clamp(ticks / 200, 0.05, 1.0)`，10 秒后 `p = 1`，继续蓄力不增加效果。
-  - 蓄力结束时先收回仍在造成持续伤害的法阵，再调用原版 `Level.explode(player, x, y + 0.1, z, power, Explosion.BlockInteraction.NONE)`：伤害、击退、粒子与音效均由原生爆炸产生，不破坏方块、不伤施放者。第一阶段强度 `power = 0.75 + 1.25p`（满蓄力 2.0，作用半径约 4 格），第二步可再调。
+  - 蓄力结束时先收回法阵，再调用原版 `Level.explode(player, x, y + 0.1, z, power, Explosion.BlockInteraction.NONE)`：伤害、击退与音效来自原生爆炸，不破坏方块、不伤施放者。随后额外发送分层魂焰粒子：大型爆炸发射器、青蓝魂火圆环与径向喷发、灵魂粒子和少量大烟雾，并掺入本版本灾变**唯一注册的自定义粒子 `cataclysm:soul_lava`**（蓝色魂焰碎屑；0.51 没有专门的爆炸粒子，焰魔本身也使用原版魂火/灵魂/爆炸粒子）。第一阶段强度 `power = 0.75 + 1.25p`（满蓄力 2.0，作用半径约 4 格），第二步可再调。
   - 强化窗口：`40 + 160p` tick；窗口内用该武器每次近战暴击都会在**玩家碰撞箱顶部（头顶）再上方 2 格**生成一枚**紫色的灾变深渊火球 `Ignis_Abyss_Fireball_Entity`**，直接从高空朝暴击目标位置砸去并预先武装。命中、2.0 威力爆炸、伤害、烙印等全部走灾变实体的原生代码，不再手动结算范围伤害或生成小法阵。初速仍为第一阶段 `0.9 + 0.6p`。
-  - 实现：`SoulSigilManager` 持有当前玩家的真实伤害法阵；死亡、退出、换维度、取消蓄力与关服时清理。来自异常中断存档的未管理法阵会在加入世界时取消，不留下永久伤害区域。数值常量集中在 `SoulFlameEffects`。
+  - 实现：`SoulSigilManager` 持有当前玩家的法阵并独立结算伤害脉冲；死亡、退出、换维度、取消蓄力与关服时清理。来自异常中断存档的未管理法阵会在加入世界时取消，不留下永久伤害区域。数值常量集中在 `SoulSigilManager`（法阵伤害）与 `SoulFlameEffects`（蓄力/爆炸/火球）。
 
 ## 服务端版相对双端版的改动清单
 
@@ -196,7 +197,7 @@ require-resource-pack=true
 ### 数据与视觉校验
 
 - 11 个自有配方（10 个强化 + 1 个材料映射）的材料、数量、槽位、适用条件、最高等级均通过解析核对；确认材料为 1 级、可制作、六类属性与特性完整，12 个显示占位成功加载，无客户端源码、自有流体或冶炼配方残留。
-- 资源包通过格式、双语全文、生成配置、法阵无雾化着色器与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；`rendertype_beacon_beam.fsh` 存在且不包含雾化混合；成品 zip 内容与 `resourcepack/` 逐字节一致。
+- 资源包通过格式、双语全文、生成配置、法阵无雾化着色器与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；`rendertype_beacon_beam.fsh` 不包含雾化混合，配套 `.json` 不再传入雾 uniform；成品 zip 内容与 `resourcepack/` 逐字节一致。
 - 材质生成算法经过对照：按同一步骤重算匠魂自带的 120 张皇后史莱姆成品，逐像素 120/120 完全一致；预览中的组装与单件样图即由本次生成的腾炎 PNG 制作。
 
 ### 专用服务端与 RCON 自检
@@ -211,7 +212,7 @@ require-resource-pack=true
   2. 部件制作台：原料配方将腾炎锭解析为 ignitium、1 锭=1 单位；用匠魂真实的 `PartRecipe.partialMatch/matches/assemble` 和通用模板逐项验证 14 种可用图案及成本，产物材料均为 `tinkers_cataclysm:ignitium`；弓弦不在可用列表。
   3. 11 个自有配方数量正确、10 个 `ModifierRecipe` 解析后的材料数量/槽位/最高等级正确；熔岩行者已从护腿升级迁为靴子能力，无冶炼/浇筑/熔化配方。
   4. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
-  5. 未焚之魂：蓄力减伤与 0.5 秒门槛；蓄力法阵是灾变的真实 `Flame_Strike_Entity` 蓝色主动伤害态，手算推进 10 tick 后只伤害法阵范围内目标；蓄力时移速归零、模拟移动/跳跃会被锚点拉回、松手后移速恢复；正常释放与不足 0.5 秒的提前中止都会进入 10 秒冷却，冷却中无法再次蓄力；释放后法阵立刻移除，范围外但爆炸半径内的目标被原生爆炸伤害，施放者不受伤；强化暴击在玩家头顶上方 2 格生成已武装、向目标下砸的紫色 `Ignis_Abyss_Fireball_Entity`，逐 tick 推进后确实命中并伤害暴击目标。
+  5. 未焚之魂：蓄力减伤与 0.5 秒门槛；蓄力法阵是灾变真实蓝色 `Flame_Strike_Entity` 的等待态外观（自定义伤害）；`SoulSigilManager.tickPlayer` 首轮只对范围内目标造成恰好 3 点伤害并加一层烙印，9 tick 后不重复、再 1 tick 后造成第二次 3 点伤害并叠加第二层烙印；此时移速为 0、击退抗性 +0.5，模拟跳跃/击退位移和速度不会被拉回或清零，朝向不变，松手后二者均恢复；正常释放与不足 0.5 秒的提前中止都会进入 10 秒冷却，冷却中无法再次蓄力；释放后法阵立刻移除，范围外但爆炸半径内的目标被原生爆炸伤害，施放者不受伤；强化暴击在玩家头顶上方 2 格生成已武装、向目标下砸的紫色 `Ignis_Abyss_Fireball_Entity`，逐 tick 推进后确实命中并伤害暴击目标。
   6. 灼伤大气：默认启用、ELYTRA 标记；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）后，胸甲 `canElytraFly` 立即变 false、飞行钩子要求停止；再次切换恢复。
   7. 熔岩行者：护腿上的旧位置不触发，靴子层才激活；解析到熔岩表面锚点、执行原有表面着地/速度逻辑；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
 - 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接。**仅发给真实玩家的临时碰撞方块包与客户端实际移动手感不能由 `FakePlayer` 验证**，仍需图形客户端实机确认；本次没有把发包路径当作已实机验收。
@@ -220,8 +221,8 @@ require-resource-pack=true
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.2.jar` | 98444 | SHA-256 `9aacd6b7d6183a4afd1d01c8ed8b91507605d0d7a638455b71afd283a45cd93c` |
-| `tinkers_cataclysm-server-resources-0.2.2.zip` | 82159 | SHA-256 `7c0f9ec2e8aa1162dc4f74b8c045cd96a59f186dfb0ef9c7aa0f71c521546d83`；SHA-1 `e43eac7d153a14387a4eb5762a999319181c1de0` |
+| `tinkers_cataclysm-0.2.2.jar` | 100232 | SHA-256 `134f4327cd6060c388632773b34a35b4a24cbe1dc6482cee73d67311494fd2b8` |
+| `tinkers_cataclysm-server-resources-0.2.2.zip` | 82612 | SHA-256 `ec7fd7242a0a5a3063971c1dde69257ff146a27391261c5d9f57c2960ea67ec7`；SHA-1 `2aa640a32bf39c3349881c176f97b85fa932946c` |
 
 发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次改动同时更新了服务端 Java 与可选显示资源包（新增法阵无雾化着色器），请同步替换客户端使用的资源包。
 
@@ -229,7 +230,7 @@ require-resource-pack=true
 
 - `src/main/java/com/tinkerscataclysm/`：23 个 Java 源文件（服务端逻辑、注册、Mixin、自检）。
 - `src/main/resources/`：仅数据包（配方/材料/强化占位）、`mods.toml`、Mixin 配置与模组图标；无 `assets/`、无旧流体文件。
-- `resourcepack/`：可选客户端显示资源包源码（中文为用户最终定稿，英文逐条同步；含材质生成配置、3 张调色板素材和 120 张腾炎专属 PNG）。
+- `resourcepack/`：可选客户端显示资源包源码（中文为用户最终定稿，英文逐条同步；含材质生成配置、3 张调色板素材、120 张腾炎专属 PNG 与法阵无雾化着色器覆盖）。
 - `docs/ignitium-material-preview.png`：README 使用的材质效果预览图。
 - 构建输出、缓存、测试世界、本地依赖 jar 及开发/验证辅助文件均不纳入版本控制；克隆后需按上表准备 `local-mods/` 才能本地构建。
 - `/tcat_selftest` 仍保留在发布 jar 中，仅权限等级 2 可执行；若正式服不希望暴露，可在发布前移除 `SelfTestCommand`。

@@ -2,6 +2,8 @@ package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import L_Ender.cataclysm.entity.projectile.Ignis_Abyss_Fireball_Entity;
+import L_Ender.cataclysm.init.ModParticle;
+import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -37,8 +39,8 @@ public final class SoulFlameEffects {
     }
 
     /** Keeps the active Cataclysm Flame Strike sigil under the player while charging. */
-    public static void updateChargeSigil(ServerPlayer player, float ratio) {
-        SoulSigilManager.updateCharge(player, chargeSigilRadius(ratio));
+    public static void updateChargeSigil(ServerPlayer player, float ratio, int elapsedTicks) {
+        SoulSigilManager.updateCharge(player, chargeSigilRadius(ratio), elapsedTicks);
     }
 
     /**
@@ -52,11 +54,32 @@ public final class SoulFlameEffects {
         SoulSigilManager.clearCharge(player.getUUID());
         float explosionPower = Mth.lerp(clamped, EXPLOSION_MIN_POWER, EXPLOSION_MAX_POWER);
         level.explode(player, player.getX(), player.getY() + 0.1, player.getZ(), explosionPower, Explosion.BlockInteraction.NONE);
+        soulExplosionBurst(level, player.getX(), player.getY() + 0.35, player.getZ(), explosionPower);
 
         CompoundTag data = player.getPersistentData();
         int duration = Math.round(40.0f + 160.0f * clamped);
         data.putLong(UnburnedSoulModifier.EMPOWERED_UNTIL, level.getGameTime() + duration);
         data.putFloat(UnburnedSoulModifier.EMPOWERED_POWER, clamped);
+    }
+
+    /** Adds a layered soul-flame burst around the native explosion; Cataclysm 0.51 has no dedicated explosion particle. */
+    private static void soulExplosionBurst(ServerLevel level, double x, double y, double z, float power) {
+        level.sendParticles(ParticleTypes.EXPLOSION_EMITTER, x, y + 0.35, z, 1, 0.0, 0.0, 0.0, 0.0);
+        int ringPoints = Math.max(32, Math.round(power * 40.0f));
+        double ringRadius = 0.9 + power * 0.65;
+        for (int i = 0; i < ringPoints; i++) {
+            double angle = i * (Math.PI * 2.0 / ringPoints);
+            double px = x + Math.cos(angle) * ringRadius;
+            double pz = z + Math.sin(angle) * ringRadius;
+            level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, px, y + 0.1, pz, 1, 0.0, 0.04, 0.0, 0.0);
+            if ((i & 1) == 0) {
+                level.sendParticles(ModParticle.SOUL_LAVA.get(), px, y + 0.12, pz, 1, 0.04, 0.08, 0.04, 0.05);
+            }
+        }
+        level.sendParticles(ParticleTypes.SOUL_FIRE_FLAME, x, y + 0.3, z, Math.round(36.0f * power), power * 0.55, 0.4, power * 0.55, 0.12);
+        level.sendParticles(ParticleTypes.SOUL, x, y + 0.3, z, Math.round(24.0f * power), power * 0.55, 0.4, power * 0.55, 0.08);
+        level.sendParticles(ModParticle.SOUL_LAVA.get(), x, y + 0.25, z, Math.round(28.0f * power), power * 0.5, 0.35, power * 0.5, 0.18);
+        level.sendParticles(ParticleTypes.LARGE_SMOKE, x, y + 0.55, z, Math.round(8.0f * power), power * 0.35, 0.3, power * 0.35, 0.02);
     }
 
     /** Called after a successful critical melee hit while the empowerment window is active. */

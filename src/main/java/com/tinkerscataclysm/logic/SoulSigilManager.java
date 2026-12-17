@@ -1,29 +1,38 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.TinkersCataclysm;
+import com.tinkerscataclysm.compat.CataclysmCompat;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 /**
- * Owns the active Cataclysm Flame Strike sigil while Unburned Soul is charging. The sigil uses Cataclysm's own entity
- * ticking: after a very short warmup it remains in the active damage phase for the whole (unlimited) charge and deals
- * its native periodic damage to enemies inside its bounding box. Releasing discards it so SoulFlameEffects can fire the
- * native explosion; critical hits are handled separately with Ignis_Fireball_Entity.
+ * Owns the Cataclysm Flame Strike sigil shown while Unburned Soul is charging. The entity is kept in Cataclysm's
+ * waiting state (so its built-in damage never fires), while this manager emits the requested 3-damage pulse every 10
+ * ticks through the same indirect-magic damage source and Blazing Brand stacking the boss sigil uses. Keeping it in
+ * the waiting state also avoids the dense active-state flame particle veil that washed out the sigil from low views.
  */
 @Mod.EventBusSubscriber(modid = TinkersCataclysm.MOD_ID, bus = Mod.EventBusSubscriber.Bus.FORGE)
 public final class SoulSigilManager {
     public static final String SIGIL_TAG = "tinkers_cataclysm:unburned_soul_charge_sigil";
+    public static final int DAMAGE_INTERVAL_TICKS = 10;
+    public static final float DAMAGE_PER_PULSE = 3.0f;
+    public static final int BRAND_DURATION_TICKS = 200;
+    public static final int BRAND_MAX_STACKS = 5;
+    public static final float SIGIL_Y_OFFSET = 0.18f;
     private static final Map<UUID, ActiveSigil> CHARGES = new HashMap<>();
 
     private SoulSigilManager() {}
@@ -31,15 +40,17 @@ public final class SoulSigilManager {
     private static final class ActiveSigil {
         final Flame_Strike_Entity entity;
         float radius;
+        int nextDamageTick;
 
-        ActiveSigil(Flame_Strike_Entity entity, float radius) {
+        ActiveSigil(Flame_Strike_Entity entity, float radius, int nextDamageTick) {
             this.entity = entity;
             this.radius = radius;
+            this.nextDamageTick = nextDamageTick;
         }
     }
 
-    /** Creates the real damaging boss sigil if necessary, then keeps it under the charging player and grows it. */
-    public static void updateCharge(ServerPlayer player, float radius) {
+    /** Creates the real boss-looking sigil if necessary and keeps it under the charging player while it grows. */
+    public static void updateCharge(ServerPlayer player, float radius, int elapsedTicks) {
         ServerLevel level = player.getLevel();
         ActiveSigil active = CHARGES.get(player.getUUID());
         if (active != null && (active.entity.isRemoved() || active.entity.level != level)) {
@@ -48,17 +59,18 @@ public final class SoulSigilManager {
             active = null;
         }
         if (active == null) {
-            // duration=Integer.MAX_VALUE with no wait/delay: native active phase, native repeating damage, no expiry.
-            Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, player.getX(), player.getY() + 0.06, player.getZ(), player.getYRot(), Integer.MAX_VALUE, 0, 0, radius, true, player);
+            // duration=0, waitTime=Integer.MAX_VALUE: real Flame Strike renderer, permanently in waiting state.
+            Flame_Strike_Entity sigil = new Flame_Strike_Entity(level, player.getX(), player.getY() + SIGIL_Y_OFFSET, player.getZ(), player.getYRot(), 0, Integer.MAX_VALUE, 0, radius, true, player);
             sigil.addTag(SIGIL_TAG);
-            active = new ActiveSigil(sigil, radius);
+            int waitForFirstPulse = Math.max(0, DAMAGE_INTERVAL_TICKS - elapsedTicks);
+            active = new ActiveSigil(sigil, radius, player.tickCount + waitForFirstPulse);
             CHARGES.put(player.getUUID(), active);
             if (!level.addFreshEntity(sigil)) {
                 CHARGES.remove(player.getUUID());
                 return;
             }
         } else {
-            sigilPose(active.entity, player.getX(), player.getY() + 0.06, player.getZ());
+            sigilPose(active.entity, player.getX(), player.getY() + SIGIL_Y_OFFSET, player.getZ());
             if (Math.abs(active.radius - radius) > 0.001f) {
                 active.entity.setRadius(radius);
                 active.radius = radius;
@@ -70,16 +82,41 @@ public final class SoulSigilManager {
         if (sigil.getX() != x || sigil.getY() != y || sigil.getZ() != z) sigil.setPos(x, y, z);
     }
 
-    /** Removes the charge sigil when releasing, cancelling, dying or leaving. Its damage never runs after this call. */
+    /** The sigil's own damage is disabled; this timer is the only periodic damage path of the charge effect. */
+    private static void damagePulse(ServerPlayer player, ActiveSigil active) {
+        List<LivingEntity> targets = player.level.getEntitiesOfClass(LivingEntity.class, active.entity.getBoundingBox(),
+                entity -> entity.isAlive() && entity != player && !entity.isSpectator() && !player.isAlliedTo(entity));
+        DamageSource source = DamageSource.indirectMagic(active.entity, player);
+        for (LivingEntity target : targets) {
+            if (target.hurt(source, DAMAGE_PER_PULSE)) {
+                CataclysmCompat.addBrandStack(target, BRAND_DURATION_TICKS, BRAND_MAX_STACKS);
+            }
+        }
+    }
+
+    /** Removes the charge sigil when releasing, cancelling, dying or leaving. */
     public static void clearCharge(UUID playerId) {
         ActiveSigil active = CHARGES.remove(playerId);
         if (active != null) active.entity.discard();
     }
 
-    /** Drops the sigil promptly if a player dies, logs out or changes dimension without the release hook firing. */
+    /** Called every server player tick: keeps the visual anchored if needed and emits the fixed 0.5s damage pulse. */
     public static void tickPlayer(Player player) {
-        if (!(player instanceof ServerPlayer serverPlayer) || !CHARGES.containsKey(player.getUUID())) return;
-        if (!UnburnedSoulModifier.isCharging(serverPlayer)) clearCharge(player.getUUID());
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
+        ActiveSigil active = CHARGES.get(player.getUUID());
+        if (active == null) return;
+        if (!UnburnedSoulModifier.isCharging(serverPlayer)) {
+            clearCharge(player.getUUID());
+            return;
+        }
+        if (active.entity.isRemoved()) {
+            clearCharge(player.getUUID());
+            return;
+        }
+        if (serverPlayer.tickCount >= active.nextDamageTick) {
+            active.nextDamageTick = serverPlayer.tickCount + DAMAGE_INTERVAL_TICKS;
+            damagePulse(serverPlayer, active);
+        }
     }
 
     /** A persisted tagged sigil from an interrupted server must not reappear as a permanent damage field. */

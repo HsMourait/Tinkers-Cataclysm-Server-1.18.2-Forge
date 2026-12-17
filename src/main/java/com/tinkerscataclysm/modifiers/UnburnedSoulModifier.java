@@ -5,7 +5,6 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -17,7 +16,6 @@ import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.UseAnim;
-import net.minecraft.world.phys.Vec3;
 import slimeknights.tconstruct.common.TinkerTags;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
@@ -33,8 +31,6 @@ import slimeknights.tconstruct.library.tools.nbt.ModDataNBT;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
 import java.util.UUID;
-import java.util.EnumSet;
-import java.util.Set;
 
 /**
  * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). The first 0.5 seconds do not count.
@@ -48,12 +44,10 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
     public static final int COOLDOWN_TICKS = 200;
     private static final UUID ROOT_SPEED_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000001");
     private static final String ROOT_SPEED_NAME = "tinkers_cataclysm.unburned_soul.root";
+    private static final UUID ROOT_KNOCKBACK_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000002");
+    private static final String ROOT_KNOCKBACK_NAME = "tinkers_cataclysm.unburned_soul.knockback_resistance";
+    public static final double CHARGE_KNOCKBACK_RESISTANCE = 0.5;
     private static final String ROOT_ACTIVE = "tinkers_cataclysm:unburned_soul_root_active";
-    private static final String ANCHOR_X = "tinkers_cataclysm:unburned_soul_anchor_x";
-    private static final String ANCHOR_Y = "tinkers_cataclysm:unburned_soul_anchor_y";
-    private static final String ANCHOR_Z = "tinkers_cataclysm:unburned_soul_anchor_z";
-    private static final Set<ClientboundPlayerPositionPacket.RelativeArgument> KEEP_CLIENT_ROTATION =
-            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT);
 
     @Override
     public InteractionResult onToolUse(IToolStackView tool, ModifierEntry modifier, Player player, InteractionHand hand, InteractionSource source) {
@@ -86,7 +80,7 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         tickChargeLock(player);
         if ((entity.tickCount & 1) != 0) return;
         int elapsed = Math.max(0, entity.tickCount - tool.getPersistentData().getInt(CHARGE_START));
-        SoulFlameEffects.updateChargeSigil(player, SoulFlameEffects.chargeRatio(elapsed));
+        SoulFlameEffects.updateChargeSigil(player, SoulFlameEffects.chargeRatio(elapsed), elapsed);
     }
 
     @Override
@@ -133,19 +127,20 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         SoulFlameEffects.enhancedCritical(player, context.getTarget(), data.getFloat(EMPOWERED_POWER));
     }
 
-    /** Records the initial position and applies a synchronized movement-speed modifier while charging. */
+    /** Applies synchronized zero movement-speed and temporary knockback-resistance modifiers while charging. */
     private static void beginChargeLock(ServerPlayer player) {
         CompoundTag data = player.getPersistentData();
-        data.putDouble(ANCHOR_X, player.getX());
-        data.putDouble(ANCHOR_Y, player.getY());
-        data.putDouble(ANCHOR_Z, player.getZ());
         data.putBoolean(ROOT_ACTIVE, true);
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
         if (speed != null) {
             speed.removeModifier(ROOT_SPEED_UUID);
             speed.addTransientModifier(new AttributeModifier(ROOT_SPEED_UUID, ROOT_SPEED_NAME, -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
         }
-        player.setDeltaMovement(Vec3.ZERO);
+        AttributeInstance knockback = player.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+        if (knockback != null) {
+            knockback.removeModifier(ROOT_KNOCKBACK_UUID);
+            knockback.addTransientModifier(new AttributeModifier(ROOT_KNOCKBACK_UUID, ROOT_KNOCKBACK_NAME, CHARGE_KNOCKBACK_RESISTANCE, AttributeModifier.Operation.ADDITION));
+        }
     }
 
     /** Removes the root modifier and anchor. Safe to call repeatedly, including on death/logout/dimension change. */
@@ -154,18 +149,17 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
         if (player instanceof ServerPlayer) {
             AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null) speed.removeModifier(ROOT_SPEED_UUID);
+            AttributeInstance knockback = player.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
+            if (knockback != null) knockback.removeModifier(ROOT_KNOCKBACK_UUID);
         }
         data.remove(ROOT_ACTIVE);
-        data.remove(ANCHOR_X);
-        data.remove(ANCHOR_Y);
-        data.remove(ANCHOR_Z);
     }
 
     /**
-     * Called both from onUsingTick and every server player tick. Tinkers/vanilla movement is client-predicted, so besides
-     * syncing zero movement speed we hold the player at the anchor only if some movement (a jump or knockback) actually
-     * slips through. Corrections mark both rotation components relative with zero deltas, so the client's current view
-     * is never snapped back; walking normally produces no correction packets at all because the attribute is already 0.
+     * Called from onUsingTick and every server player tick. This only keeps the two transient attribute modifiers in
+     * sync. It never resets velocity or position: jumping, being knocked back and moving with an external effect remain
+     * completely client-predicted and smooth. The persistent movement-speed goal is zero; temporary knockback resistance
+     * takes the edge off forced pushes without binding the player to a spot.
      */
     public static void tickChargeLock(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
@@ -175,23 +169,6 @@ public class UnburnedSoulModifier extends SingleLevelModifier implements General
             return;
         }
         if (!data.getBoolean(ROOT_ACTIVE)) beginChargeLock(serverPlayer);
-        double anchorX = data.getDouble(ANCHOR_X);
-        double anchorY = data.getDouble(ANCHOR_Y);
-        double anchorZ = data.getDouble(ANCHOR_Z);
-        serverPlayer.setDeltaMovement(Vec3.ZERO);
-        double dx = serverPlayer.getX() - anchorX;
-        double dy = serverPlayer.getY() - anchorY;
-        double dz = serverPlayer.getZ() - anchorZ;
-        if (dx * dx + dy * dy + dz * dz > 1.0E-8) {
-            serverPlayer.fallDistance = 0.0f;
-            if (serverPlayer.connection != null) {
-                // Passing the server's current rotation with relative flags makes the packet's yaw/pitch deltas zero.
-                serverPlayer.connection.teleport(anchorX, anchorY, anchorZ, serverPlayer.getYRot(), serverPlayer.getXRot(), KEEP_CLIENT_ROTATION);
-            }
-            // FakePlayer's dummy connection ignores teleport; real connections set the position in teleport(). Keeping the
-            // server-side move here also covers that dummy handler and is harmless for a real player.
-            serverPlayer.moveTo(anchorX, anchorY, anchorZ, serverPlayer.getYRot(), serverPlayer.getXRot());
-        }
     }
 
     /** True while the player is actively using a modifiable melee weapon whose charging modifier is Unburned Soul. */
