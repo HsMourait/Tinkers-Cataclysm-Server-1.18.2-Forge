@@ -524,6 +524,8 @@ public final class SelfTests {
         Zombie outsideBlast = spawnTarget(level, spawn.getX() + 3.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         Zombie critTarget = null;
         Ignis_Fireball_Entity fireball = null;
+        Zombie lostTarget = null;
+        Ignis_Fireball_Entity persistedFireball = null;
         try {
             InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(use.consumesAction(), "right-click charge did not start");
@@ -652,29 +654,73 @@ public final class SelfTests {
             fireball = findSoulFireball(level, fake);
             check(fireball != null, "empowered critical did not summon Cataclysm's blue soul Ignis fireball");
             check(fireball.isSoul(), "summoned Ignis fireball is not using the blue soul texture variant");
-            check(Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001, "soul fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
-            check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "soul fireball did not spawn above the player");
-            check(!fireball.getFired() && fireball.getDeltaMovement().lengthSqr() < 1.0E-10, "soul fireball was armed or moving immediately instead of holding for 0.5 seconds");
-            check(SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS == 10, "fireball launch delay must be 0.5 seconds (10 ticks)");
+            double holdOriginX = anchorX;
+            double holdOriginY = anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD;
+            double holdOriginZ = anchorZ;
+            check(Math.abs(fireball.getY() - holdOriginY) < 0.001, "soul fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
+            check(Math.abs(fireball.getX() - holdOriginX) < 0.001 && Math.abs(fireball.getZ() - holdOriginZ) < 0.001, "soul fireball did not spawn above the player");
+            check(!fireball.getFired() && Math.abs(fireball.getDeltaMovement().x) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().z) < 1.0E-8 && Math.abs(fireball.getDeltaMovement().y - SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK) < 1.0E-8, "soul fireball must start unarmed with only a slight upward drift");
+            check(SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS == 10 && SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS == 9, "fireball must wait 10 ticks and rise during its first 9 ticks");
             for (int i = 1; i < SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS; i++) {
                 // Mirror ServerLevel.tickNonPassenger: tickCount is incremented before Entity.tick.
                 fireball.tickCount++;
                 fireball.tick();
                 SoulFlameEffects.tickDelayedFireballs(level);
                 check(fireball.isAlive() && !fireball.getFired(), "soul fireball launched before 0.5 seconds at tick " + i);
-                check(fireball.getDeltaMovement().lengthSqr() < 1.0E-10, "soul fireball drifted during its launch delay at tick " + i);
-                check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "soul fireball moved away from its overhead hold position at tick " + i);
+                check(Math.abs(fireball.getX() - holdOriginX) < 1.0E-8 && Math.abs(fireball.getZ() - holdOriginZ) < 1.0E-8, "soul fireball drifted sideways during its launch delay at tick " + i);
+                if (i <= SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS) {
+                    double expectedY = holdOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK;
+                    check(Math.abs(fireball.getY() - expectedY) < 1.0E-6, "soul fireball did not rise slightly on hold tick " + i + ": y=" + fireball.getY() + ", expected=" + expectedY);
+                    check(Math.abs(fireball.getDeltaMovement().y - (i < SoulFlameEffects.FIREBALL_HOLD_RISE_TICKS ? SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK : 0.0)) < 1.0E-8, "soul fireball vertical drift did not stop after 9 hold ticks");
+                }
             }
             check(critTarget.getHealth() == critBefore, "target was hit while the soul fireball was still suspended");
+            double holdTopY = fireball.getY();
             fireball.tickCount++;
             fireball.tick();
             SoulFlameEffects.tickDelayedFireballs(level);
             check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0 && fireball.getDeltaMovement().y < 0.0, "soul fireball did not launch toward the target after 10 ticks");
+            check(Math.abs(fireball.getY() - holdTopY) < 1.0E-8, "soul fireball kept rising on its launch tick instead of starting the downward strike");
             Vec3 launchAim = new Vec3(critTarget.getX() - fireball.getX(), critTarget.getY() + critTarget.getBbHeight() * 0.5 - fireball.getY(), critTarget.getZ() - fireball.getZ()).normalize();
             check(fireball.getDeltaMovement().normalize().dot(launchAim) > 0.999, "soul fireball launched in the wrong direction");
             for (int i = 0; i < 40 && !fireball.isRemoved(); i++) fireball.tick();
             check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native blue soul fireball did not hit and damage the critical target");
             check(fireball.isRemoved(), "native blue soul fireball did not resolve its hit");
+
+            // A second shot proves that server-stop bookkeeping, chunk reload, and a lost target never cancel the fireball.
+            lostTarget = spawnTarget(level, spawn.getX() + 2.5, spawn.getY() + 1.0, spawn.getZ() - 1.5);
+            Vec3 lastKnownAim = new Vec3(lostTarget.getX(), lostTarget.getY() + lostTarget.getBbHeight() * 0.5, lostTarget.getZ());
+            ToolAttackContext secondCrit = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, lostTarget, lostTarget, true, 1.0f, false);
+            modifier.afterMeleeHit(tool, entry, secondCrit, 1.0f);
+            persistedFireball = findSoulFireball(level, fake);
+            check(persistedFireball != null && persistedFireball != fireball, "second empowered critical did not summon a separate blue fireball");
+            double persistedOriginY = persistedFireball.getY();
+            for (int i = 1; i <= 4; i++) {
+                persistedFireball.tickCount++;
+                persistedFireball.tick();
+                SoulFlameEffects.tickDelayedFireballs(level);
+                check(persistedFireball.isAlive() && !persistedFireball.getFired(), "persisting fireball launched early at tick " + i);
+                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK)) < 1.0E-6, "persisting fireball lost its gradual rise at tick " + i);
+            }
+            SoulFlameEffects.clearDelayedFireballTracking();
+            check(persistedFireball.isAlive(), "server-stop bookkeeping clearing canceled a waiting fireball");
+            SoulFlameEffects.restoreDelayedFireball(persistedFireball);
+            check(persistedFireball.tickCount == 4, "reloaded fireball did not restore its save progress: " + persistedFireball.tickCount);
+            lostTarget.discard();
+            for (int i = 5; i < SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS; i++) {
+                persistedFireball.tickCount++;
+                persistedFireball.tick();
+                SoulFlameEffects.tickDelayedFireballs(level);
+                check(persistedFireball.isAlive() && !persistedFireball.getFired(), "reloaded fireball launched early or was canceled at tick " + i);
+                check(Math.abs(persistedFireball.getY() - (persistedOriginY + i * SoulFlameEffects.FIREBALL_HOLD_RISE_PER_TICK)) < 1.0E-6, "reloaded fireball lost its gradual rise at tick " + i);
+            }
+            persistedFireball.tickCount++;
+            persistedFireball.tick();
+            SoulFlameEffects.tickDelayedFireballs(level);
+            check(persistedFireball.isAlive(), "fireball was canceled instead of launching after its target disappeared");
+            check(persistedFireball.getFired() && persistedFireball.getDeltaMovement().y < 0.0, "fireball with a lost target did not launch toward its last known position");
+            Vec3 fallbackAim = lastKnownAim.subtract(persistedFireball.position()).normalize();
+            check(persistedFireball.getDeltaMovement().normalize().dot(fallbackAim) > 0.999, "fireball with a lost target did not use its last known target position");
 
             InteractionResult blocked = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(!blocked.consumesAction() && !UnburnedSoulModifier.isCharging(fake), "player could start another charge during the 10-second cooldown");
@@ -693,9 +739,11 @@ public final class SelfTests {
             check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - baseKnockback) < 1.0E-8, "short charge cleanup did not restore knockback resistance");
         } finally {
             SoulSigilManager.clearAll();
-            SoulFlameEffects.clearDelayedFireballs();
+            SoulFlameEffects.clearDelayedFireballTracking();
             UnburnedSoulModifier.clearChargeLock(fake);
             if (fireball != null) fireball.discard();
+            if (persistedFireball != null) persistedFireball.discard();
+            if (lostTarget != null) lostTarget.discard();
             if (critTarget != null) critTarget.discard();
             insideSigil.discard();
             outsideSigil.discard();

@@ -13,6 +13,7 @@ import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraftforge.event.TickEvent;
+import net.minecraftforge.event.entity.EntityJoinWorldEvent;
 import net.minecraftforge.event.entity.living.LivingAttackEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
@@ -99,6 +100,13 @@ public final class CombatEvents {
     }
 
     @SubscribeEvent
+    public static void onEntityJoinWorld(EntityJoinWorldEvent event) {
+        if (!event.getEntity().level.isClientSide) {
+            SoulFlameEffects.restoreDelayedFireball(event.getEntity());
+        }
+    }
+
+    @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ManiaManager.deactivate(event.getPlayer());
         LavaWalkerManager.discard(event.getPlayer());
@@ -117,7 +125,7 @@ public final class CombatEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         LavaWalkerManager.clearAll();
         SoulSigilManager.clearAll();
-        SoulFlameEffects.clearDelayedFireballs();
+        SoulFlameEffects.clearDelayedFireballTracking();
     }
 
     @SubscribeEvent

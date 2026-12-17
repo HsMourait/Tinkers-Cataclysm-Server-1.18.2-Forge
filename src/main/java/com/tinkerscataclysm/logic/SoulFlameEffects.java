@@ -32,12 +32,27 @@ public final class SoulFlameEffects {
     public static final float FIREBALL_MAX_SPEED = 1.5f;
     public static final float FIREBALL_ABOVE_HEAD = 2.0f;
     public static final int FIREBALL_LAUNCH_DELAY_TICKS = 10;
+    public static final int FIREBALL_HOLD_RISE_TICKS = FIREBALL_LAUNCH_DELAY_TICKS - 1;
+    public static final double FIREBALL_HOLD_RISE_PER_TICK = 0.025;
+    private static final String DELAYED_SHOT_TAG = "tinkers_cataclysm:delayed_soul_shot";
     private static final float MIN_POWER = MIN_CHARGE_TICKS / (float)MAX_CHARGE_TICKS;
     private static final Map<UUID, DelayedFireball> DELAYED_FIREBALLS = new HashMap<>();
 
     private SoulFlameEffects() {}
 
-    private record DelayedFireball(Ignis_Fireball_Entity fireball, UUID targetId, float speed) {}
+    private static final class DelayedFireball {
+        final Ignis_Fireball_Entity fireball;
+        final UUID targetId;
+        final float speed;
+        Vec3 fallbackAim;
+
+        DelayedFireball(Ignis_Fireball_Entity fireball, UUID targetId, Vec3 fallbackAim, float speed) {
+            this.fireball = fireball;
+            this.targetId = targetId;
+            this.fallbackAim = fallbackAim;
+            this.speed = speed;
+        }
+    }
 
     /** Linear ramp from 0.15 at 1.5s to 1.0 at 10s, then clamped for unlimited overcharge. */
     public static float chargeRatio(int elapsedTicks) {
@@ -121,7 +136,7 @@ public final class SoulFlameEffects {
     }
 
     /**
-     * Summons Cataclysm's blue soul Ignis fireball two blocks above the player's head. It stays stationary and unarmed
+     * Summons Cataclysm's blue soul Ignis fireball two blocks above the player's head. It stays unarmed and drifts up
      * for 0.5 seconds, then {@link #tickDelayedFireballs} aims the same projectile at the target's current position.
      */
     private static void spawnCriticalFireball(ServerPlayer player, Entity target, float power) {
@@ -131,51 +146,100 @@ public final class SoulFlameEffects {
         fireball.setPos(origin.x, origin.y, origin.z);
         fireball.setSoul(true);
         float speed = Mth.lerp(power, FIREBALL_MIN_SPEED, FIREBALL_MAX_SPEED);
+        Vec3 initialAim = targetCenter(target);
+        CompoundTag delayed = new CompoundTag();
+        delayed.putString("Target", target.getStringUUID());
+        delayed.putDouble("AimX", initialAim.x);
+        delayed.putDouble("AimY", initialAim.y);
+        delayed.putDouble("AimZ", initialAim.z);
+        delayed.putFloat("Speed", speed);
+        delayed.putInt("ElapsedTicks", 0);
+        fireball.getPersistentData().put(DELAYED_SHOT_TAG, delayed);
         // Keep the native countdown from arming it before our scheduler launches it after exactly 10 entity ticks.
         fireball.setUp(FIREBALL_LAUNCH_DELAY_TICKS + 1);
-        fireball.setDeltaMovement(Vec3.ZERO);
+        fireball.setDeltaMovement(0.0, FIREBALL_HOLD_RISE_PER_TICK, 0.0);
         if (level.addFreshEntity(fireball)) {
-            DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, target.getUUID(), speed));
+            DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, target.getUUID(), initialAim, speed));
         } else {
             fireball.discard();
         }
     }
 
-    /** Called once at the end of each server level tick to launch pending blue fireballs after their 0.5-second hold. */
+    /**
+     * Advances pending blue fireballs at the end of each server level tick. During the first nine hold ticks the same
+     * fireball rises by 0.025 blocks per tick; tick ten arms and launches it. A missing or dead target never cancels the
+     * shot: the launch falls back to its last known centre. Progress and the fallback are persisted on the entity.
+     */
     public static void tickDelayedFireballs(ServerLevel level) {
         if (DELAYED_FIREBALLS.isEmpty()) return;
         Iterator<Map.Entry<UUID, DelayedFireball>> iterator = DELAYED_FIREBALLS.entrySet().iterator();
         while (iterator.hasNext()) {
             DelayedFireball pending = iterator.next().getValue();
-            Ignis_Fireball_Entity fireball = pending.fireball();
+            Ignis_Fireball_Entity fireball = pending.fireball;
             if (!fireball.isAlive()) {
                 iterator.remove();
                 continue;
             }
             if (fireball.level != level) continue;
-            if (fireball.tickCount < FIREBALL_LAUNCH_DELAY_TICKS) continue;
-            iterator.remove();
-            Entity target = level.getEntity(pending.targetId());
-            if (target == null || !target.isAlive()) {
-                fireball.discard();
+            if (fireball.tickCount < FIREBALL_LAUNCH_DELAY_TICKS) {
+                Entity target = level.getEntity(pending.targetId);
+                if (target != null && target.isAlive()) pending.fallbackAim = targetCenter(target);
+                fireball.setDeltaMovement(0.0, fireball.tickCount < FIREBALL_HOLD_RISE_TICKS ? FIREBALL_HOLD_RISE_PER_TICK : 0.0, 0.0);
+                saveDelayedState(fireball, pending);
                 continue;
             }
-            Vec3 aim = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
+            iterator.remove();
+            fireball.getPersistentData().remove(DELAYED_SHOT_TAG);
+            Entity target = level.getEntity(pending.targetId);
+            Vec3 aim = target != null && target.isAlive() ? targetCenter(target) : pending.fallbackAim;
             Vec3 direction = aim.subtract(fireball.position());
             if (direction.lengthSqr() < 1.0E-8) {
                 direction = new Vec3(0.0, -1.0, 0.0);
             } else {
                 direction = direction.normalize();
             }
-            fireball.shoot(direction.x, direction.y, direction.z, pending.speed(), 0.0f);
+            fireball.shoot(direction.x, direction.y, direction.z, pending.speed, 0.0f);
             fireball.setUp(0);
             fireball.setFired(true);
         }
     }
 
-    /** Cancels still-waiting fireballs when the server stops; already launched projectiles are left to finish naturally. */
-    public static void clearDelayedFireballs() {
-        for (DelayedFireball pending : DELAYED_FIREBALLS.values()) pending.fireball().discard();
+    private static Vec3 targetCenter(Entity target) {
+        return new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
+    }
+
+    private static void saveDelayedState(Ignis_Fireball_Entity fireball, DelayedFireball pending) {
+        CompoundTag delayed = fireball.getPersistentData().getCompound(DELAYED_SHOT_TAG);
+        if (delayed.isEmpty()) return;
+        delayed.putDouble("AimX", pending.fallbackAim.x);
+        delayed.putDouble("AimY", pending.fallbackAim.y);
+        delayed.putDouble("AimZ", pending.fallbackAim.z);
+        delayed.putInt("ElapsedTicks", fireball.tickCount);
+        fireball.getPersistentData().put(DELAYED_SHOT_TAG, delayed);
+    }
+
+    /** Restores the in-memory scheduler when a waiting fireball joins a level after a chunk reload or server restart. */
+    public static void restoreDelayedFireball(Entity entity) {
+        if (!(entity instanceof Ignis_Fireball_Entity fireball)) return;
+        CompoundTag delayed = fireball.getPersistentData().getCompound(DELAYED_SHOT_TAG);
+        if (!delayed.contains("Target") || !delayed.contains("Speed")) return;
+        UUID targetId;
+        try {
+            targetId = UUID.fromString(delayed.getString("Target"));
+        } catch (IllegalArgumentException ignored) {
+            return;
+        }
+        Vec3 fallback = new Vec3(delayed.getDouble("AimX"), delayed.getDouble("AimY"), delayed.getDouble("AimZ"));
+        int elapsed = Math.max(0, Math.min(delayed.getInt("ElapsedTicks"), FIREBALL_LAUNCH_DELAY_TICKS));
+        if (elapsed > fireball.tickCount) fireball.tickCount = elapsed;
+        if (elapsed < FIREBALL_LAUNCH_DELAY_TICKS) {
+            fireball.setDeltaMovement(0.0, elapsed < FIREBALL_HOLD_RISE_TICKS ? FIREBALL_HOLD_RISE_PER_TICK : 0.0, 0.0);
+        }
+        DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, targetId, fallback, delayed.getFloat("Speed")));
+    }
+
+    /** Drops only the in-memory bookkeeping on server stop; saved fireballs reload and resume their countdown. */
+    public static void clearDelayedFireballTracking() {
         DELAYED_FIREBALLS.clear();
     }
 }
