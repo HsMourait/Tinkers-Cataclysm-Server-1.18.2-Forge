@@ -19,6 +19,8 @@ public final class Modifiers {
     public static final ModifierId MOLTEN_FLAME_ID = new ModifierId(TinkersCataclysm.MOD_ID, "molten_flame");
     public static final ModifierId LAVA_SIGHT_ID = new ModifierId(TinkersCataclysm.MOD_ID, "lava_sight");
     public static final ModifierId SCORCHING_ATMOSPHERE_ID = new ModifierId(TinkersCataclysm.MOD_ID, "scorching_atmosphere");
+    /** Data-driven volatile-flag carrier added to the chestplate's upgrade list while the wing is enabled. */
+    public static final ModifierId SCORCHING_ATMOSPHERE_WINGS_ID = new ModifierId(TinkersCataclysm.MOD_ID, "scorching_atmosphere_wings");
     public static final ModifierId FIRE_RING_ID = new ModifierId(TinkersCataclysm.MOD_ID, "fire_ring");
     public static final ModifierId LAVA_WALKER_ID = new ModifierId(TinkersCataclysm.MOD_ID, "lava_walker");
     public static final ModifierId MONSTROUS_ID = new ModifierId(TinkersCataclysm.MOD_ID, "monstrous");

@@ -1,4 +1,4 @@
-# Tinkers' Cataclysm — Server 0.2.11
+# Tinkers' Cataclysm — Server 0.2.12
 
 为 **Minecraft 1.18.2 / Forge 40.3.0** 制作的匠魂 3 × 灾变兼容模组的**仅服务端版**。服务端安装本模组，客户端只安装原有的匠魂 / 灾变依赖，不需要、也不应安装 `tinkers_cataclysm`。
 
@@ -10,8 +10,8 @@
 
 | 用途 | 路径 |
 |---|---|
-| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.11.jar` |
-| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.11.zip` |
+| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.12.jar` |
+| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.12.zip` |
 
 ![腾炎材质预览](docs/ignitium-material-preview.png)
 
@@ -24,7 +24,7 @@
 | Mantle | 1.9.54 | 双端 |
 | L_Ender's Cataclysm | 0.51（1.18.2） | 双端 |
 | Citadel | 1.11.3（本次开发验证版本） | 双端 |
-| `tinkers_cataclysm-0.2.11.jar` | 0.2.11 服务端版 | **仅服务端** |
+| `tinkers_cataclysm-0.2.12.jar` | 0.2.12 服务端版 | **仅服务端** |
 
 - 服务端：将上表 jar 与依赖放入服务端 `mods/`。不要放旧的 1.0.0 双端 jar，也不要同时放原目录的双端版 0.2.0 jar。
 - 客户端：安装 Forge、Mantle、Tinkers' Construct、Cataclysm（及其 Citadel）即可；**不要在客户端放 `tinkers_cataclysm`**。
@@ -36,7 +36,7 @@
 
 资源包是**让未装本模组的客户端获得完整显示**的配套文件，不是进服所必需的代码：
 
-- `assets/tinkers_cataclysm/lang/zh_cn.json`、`en_us.json`：材料名、13 个强化/特性的名称与说明、动作栏提示。
+- `assets/tinkers_cataclysm/lang/zh_cn.json`、`en_us.json`：材料名、13 个强化/特性的名称与说明、隐藏翼标记的名称、动作栏提示。
 - `assets/tinkers_cataclysm/tinkering/materials/ignitium.json`：`grey_to_sprite` 材质生成配置、`metal` 回退与 `FC9600` 回退染色、发光 10。
 - `assets/tinkers_cataclysm/textures/item/materials/generator/ignitium_{crust,ember,blaze}.png`：3 张 32×32 原创程序化调色板素材。
 - `assets/tconstruct/textures/item/tool/**`：由匠魂 3.7.2 灰度部件模板生成的 120 张腾炎专属 PNG（`_tinkers_cataclysm_ignitium.png` 后缀，16×16 或 32×32）。
@@ -46,8 +46,8 @@
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
-resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.11.zip
-resource-pack-sha1=d277733aa2dceb6593b9636c45505bde1066c204
+resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.12.zip
+resource-pack-sha1=d9af02b8685eef15d246bf51e9f9c7aa88478508
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
 ```
@@ -59,6 +59,7 @@ require-resource-pack=true
 - 13 个强化/特性仍由服务端 Java 静态注册并执行，服务端 `ModifierManager.getValue(id)` 始终得到真正的行为类。
 - 同时提供 13 个**仅用于显示**的 Tinkers 数据驱动占位（`data/tinkers_cataclysm/tinkering/modifiers/*.json`）：`tconstruct:composable`、空行为效果；必须带一个无害的 `tconstruct:rarity` 模块（灾变为 `rare` 以对应下界合金效果，其余为 `common`），因为 Tinkers 的 composable 加载器不允许 `modules: []`。13 个 ID = 10 个可添加强化 + 3 个材料特性（炽魂、狂躁、灾变）；其中只有可升到 5 级的 `void_erosion` 使用 `default` 以显示罗马数字等级，其余 12 个使用 `single_level`。
 - 服务端静态注册优先级高于动态占位，因此服务端不会执行占位效果。Tinkers 的数据包同步会把这些动态占位下发给客户端；客户端用它们显示名称、层级与说明，而实际伤害/防护/交互仍由服务端行为类负责。
+- 另有一个**纯数据驱动**的隐藏强化 `tinkers_cataclysm:scorching_atmosphere_wings`（13 个占位之外；`tooltip_display: never`，模块为 `tconstruct:volatile_flag` = `tconstruct:elyta`），在客户端同样存在，用于匠魂客户端收到物品栈并重建 `tic_volatile_data` 时恢复灼伤大气的 `ELYTRA` 易变标记。
 
 ## 材料：腾炎（Ignitium）
 
@@ -156,10 +157,12 @@ require-resource-pack=true
 
 - **熔铸火焰**：每次有效受击时，先取全身四件盔甲上该强化的总等级 `L`。若此前已有生效窗口（上次受击时设定的 `max = 10 × 上次受击时的 L` tick），本次伤害按 `剩余时间 / max` 的比例减免；随后把窗口重置为 `10 × 当前 L` tick。首次受击只开启窗口，不叠加第二层减伤。该计算在 Forge `LivingHurtEvent` 的 `HIGHEST` 优先级执行，早于匠魂 `MODIFY_HURT`、盔甲值、保护附魔与保护强化。
 - **熔岩行者**：这是**靴子能力**，只读取 `EquipmentSlot.FEET` 上的实际靴子层；穿在旧存档的护腿上不再触发。默认在熔岩表面行走/站立/跳跃，不沉、不吃熔岩伤害、不因浸入熔岩而着火。潜行、创造飞行、鞘翅飞行、禁用重力或骑乘时失效并恢复正常熔岩行为。
-  - 0.2.11 移除不可靠的幽灵方块/隐形碰撞方案：不再发送任何 `ClientboundBlockUpdatePacket` 假方块，也不修改真实世界方块。服务端只读熔岩柱顶面，每 tick 在玩家低于表面时把 Y 校正到表面高度；位置包使用绝对 Y、相对 X/Z 和相对视角，因此保留水平速度与视角；同时标记 `verticalCollisionBelow` 给原版移动检查一个真实的“脚下有支撑”，不会触发“Floating too long / Flying is not enabled”误踢。**不会留下任何可落盘或崩溃后残留的屏障方块。**
-  - 伤害隔离：在 `LivingAttackEvent` 的 `HIGHEST` 优先级取消 `DamageSource.LAVA` 并清掉 `lavaHurt` 设置的着火 tick；外部火焰、近战等伤害不受影响。
+  - 0.2.12 按 1.20.1 灾变腾炎靴子的 `StandOnFluidEvent`/`Entity.collide` 碰撞裁剪思路，重做为**逐玩家的客户端碰撞面**：服务端不修改真实世界，每 tick 只向该玩家本人的连接发送 5×5 的 `ClientboundBlockUpdatePacket`，把脚下及周围的熔岩格临时显示为 `minecraft:barrier`。原版客户端因此走普通实心碰撞与移动预测：没有熔岩拖拽减速，跳跃键正常，也不会出现“浸在熔岩里”的着火/冒烟。`computePlatform` 只选出 `supportY` 层确有熔岩的格；`findLavaSupportY` 找脚下连续的熔岩柱顶面，途中可穿过火、草等不阻挡移动且不是流体的方块，但水或实体方块会中止搜索。若进入时脚已低于碰撞面顶（`supportY + 1.0`），先 `teleport` 抬高一次，之后由客户端实心碰撞接管。
+  - 幽灵方块只是**该玩家客户端的临时显示**：停用（潜行/飞行/骑乘…）、死亡、退出或换维度时立即用真实方块状态发回 `ClientboundBlockUpdatePacket` 撤回（换维度时不向新维度发送旧位置）；从不写入共享世界或存档。熔岩流动更新可能覆盖它们，所以每 10 tick 重发一次；玩家换柱时按集合差分增删。站立时脚下的服务端真实方块仍是熔岩，原版“浮空太久”的 `noBlocksAround` 检测不会成立。
+  - 伤害隔离：在 `LivingAttackEvent` 的 `HIGHEST` 优先级取消 `DamageSource.LAVA` 并清掉 `lavaHurt` 设置的着火 tick；外部火焰、近战等伤害不受影响。`LavaWalkerModifier.onInventoryTick` 保留 0–0.5 浸入深度的兜底，在碰撞面上时流体的 `getFluidHeight(LAVA)` 为 0，不会触发。
 - **灼伤大气**：通过匠魂胸甲的 `ELYTRA` 易变标记开放鞘翅飞行，默认开启。按匠魂护腿交互键（默认 I）切换；开关保存在**胸甲自己的持久数据**并随物品栈同步。关闭时重新生成工具数据会移除 `ELYTRA`，客户端 `canElytraFly` 随即为 false，服务端飞行钩子也返回停止，因此不会再无限重新起飞；重新开启会恢复标记并继续滑翔。
-  - 创造模式兼容：原版创造模式的双击跳跃会先切换 `abilities.flying`，抢在鞘翅启动之前，导致刚进世界能力包未到的一小段时间偶尔能开翼、之后经常开不了。0.2.11 在玩家为创造模式、穿着未损坏且启用灼伤大气的胸甲时，暂时清除该玩家的 `mayfly/flying` 并同步 `onUpdateAbilities`，让跳跃键交给鞘翅；关闭能力、脱下胸甲或退出创造模式时恢复 `mayfly`。生存模式不受影响。
+  - **0.2.12 根因修复——客户端重建会清掉服务端写入的易变标记**：本模组不装在客户端。匠魂把物品栈发给客户端时会走 `ItemStack.readShareTag` → `ItemStack.setTag` → `ModifiableArmorItem.verifyTagAfterLoad` → `ToolStack.verifyTag` → `rebuildStats()`，客户端按自己的动态占位数据重建 `tic_volatile_data`；客户端没有本模组的静态强化类，`ScorchingAtmosphereModifier.addVolatileData` 不会在那里执行，服务端写入的 `tconstruct:elyta` 因此被清掉，`LocalPlayer.aiStep` 的 `itemstack.canElytraFly(this)` 永远为 false。0.2.12 新增**仅数据驱动**的隐藏强化 `tinkers_cataclysm:scorching_atmosphere_wings`（`tconstruct:composable`、`tooltip_display: never`、`tconstruct:volatile_flag` = `tconstruct:elyta`），在开关启用时写入胸甲的 `tic_upgrades`，关闭时移除；客户端重建时会由它重新给出同一 `ELYTRA` 标记。服务端每 tick 的 `reconcile` 会为 0.2.11 及更早的旧胸甲自动补上该标记；`tic_upgrades` 不占槽位，也不改变已购强化与材料特性列表。
+  - 创造模式兼容：原版创造模式的双击跳跃会先切换 `abilities.flying`，抢在鞘翅启动之前。0.2.11 起在玩家为创造模式、穿着未损坏且启用灼伤大气的胸甲时，暂时清除该玩家的 `mayfly/flying` 并同步 `onUpdateAbilities`，让跳跃键交给鞘翅；关闭能力、脱下胸甲或退出创造模式时恢复 `mayfly`。生存模式不受影响。
   - 实现：删掉了客户端按键读取与自定义 `SimpleChannel`。服务端在匠魂原版 `InteractionHandler.startArmorInteract(Player, EquipmentSlot.LEGS, TooltipKey)` 的 `HEAD` 注入一个只对 `ServerPlayer` 生效的服务端 Mixin；该调用由匠魂客户端自己的 `TinkerControlPacket` 到达服务端后触发，不新增任何网络通道。切换后调用 Tinkers 的正常 `rebuildStats()`、`updateStack()`，并发送完整的玩家物品栏快照，保证客户端 `canElytraFly` 读取到新的 `ELYTRA` 易变标记；同时立即同步创造飞行权限。
   - 限制：匠魂客户端只有在**腿部穿着匠魂护甲**时才会发送其护腿交互包。因此胸甲带灼伤大气但没有穿匠魂护腿时，服务端收不到按键切换；换穿任意匠魂护腿后再按该键即可。
 
@@ -189,7 +192,7 @@ require-resource-pack=true
 | `ModFluids.java`（23 行：自建流体及自动衍生的流体方块、桶） | 整文件删除；`TinkersCataclysm` 构造器只注册 Tinkers 静态强化。 |
 | 自建流体 blockstate/model、bucket 模型、4 个动画贴图文件、Forge/匠魂流体标签 | 全部从服务端 jar 移除，素材目录整个迁往可选资源包且剔除流体贴图。 |
 | 熔融/浇筑/锭铸模共 5 个配方 | 全部删除；替换为 1 个 `tconstruct:material` 原料映射，材料改为 `craftable: true`、`tier: 1`，由匠魂原版部件制作台配方制作 14 种部件。 |
-| 双端 jar 直接提供 12 个强化文本与材料渲染 | jar 内仅留下 13 个动态显示占位数据；文本/材质渲染迁入可选资源包。 |
+| 双端 jar 直接提供 12 个强化文本与材料渲染 | jar 内仅留下 13 个动态显示占位数据与 1 个隐藏翼标记强化；文本/材质渲染迁入可选资源包。 |
 | 默认双端模组校验 | `mods.toml` 的 `[[mods]]` 增加 `displayTest="IGNORE_ALL_VERSION"`，让客户端不要求安装此仅服务端模组。 |
 | 未注册 Mixin | 新增 `com.tinkerscataclysm.mixin.InteractionHandlerMixin` 与 `tinkers_cataclysm.mixins.json`；jar 清单写入 `MixinConfigs`。 |
 
@@ -201,14 +204,15 @@ require-resource-pack=true
 2. **灼伤大气的按键依赖腿部匠魂护甲**：见上；否则不会切换，但默认开启本身及鞘翅飞行钩子仍正常。
 3. **资源包需要部署或客户端手动启用**：未启用时服务端机制仍可玩，但界面文本/材料外观不完整；jar 不会也不能代替客户端资源包。
 4. **旧存档不可无损保留旧流体**：从自建流体的 1.0.0 或双端版升级，需接受 Forge 清理缺失注册项；建议新开世界或先备份。
-5. **0.2.11 的修复尚未在图形客户端内重新验收**：重启前的真实小客户端日志确认没有安装本模组，测试玩家的存档也保留了未收尾的蓄力状态。修复后的 17 项服务端集成自检、真实 `ItemStack.use` 路径和 clean 构建已验证；本次没有在图形客户端里重新做点击、跳跃和松手的实机复测，最终手感请按下方步骤确认。材质外观、动态占位与资源包观感仍以此前离线/专用服核对为准。
-6. **不要把本模组 jar 放进客户端 `mods`**：它是仅服务端版，正确的客户端只需要匠魂、地幔、灾变等既有依赖。0.2.11 的未焚之魂按无本模组客户端设计，不再依赖客户端缺失的使用时长/动作钩子；逻辑客户端副本仍不会启动服务端蓄力。正确且受支持的部署方式仍是独立专用服务器安装本 jar，客户端不要安装 `tinkers_cataclysm`。
+5. **客户端侧的匠魂工具重建只认识数据驱动定义**：未安装本模组的客户端会在收到工具栈时按数据驱动的动态占位重建 `tic_stats`/`tic_modifiers`/`tic_volatile_data`。因此依赖服务端静态类的客户端显示（如灾变派生的词条、其属性加成数值、稀有度与白色耐久条等）在未装本模组的客户端上可能回退或不显示；实际伤害、防护、触发与飞行判定仍由服务端静态类执行。0.2.12 用数据驱动的 `scorching_atmosphere_wings` 修复了直接阻塞鞘翅起飞的 `ELYTRA` 易变标记问题，正常游玩不受影响。`/tcat_selftest` 覆盖的是服务端行为；资源包与工具提示的客户端观感仍建议进服后目视确认。
+6. **0.2.12 的熔岩行者与灼伤大气尚未在图形客户端内重新实机复测**：0.2.12 的 17 项服务端集成自检、真实 `ItemStack.use` 路径、数据校验与 clean 构建均已通过；客户端预测（逐玩家屏障碰撞面、鞘翅起飞）仍以静态推演为准，请进服确认手感与交互边界。
+7. **不要把本模组 jar 放进客户端 `mods`**：它是仅服务端版，正确的客户端只需要匠魂、地幔、灾变等既有依赖。0.2.12 的未焚之魂按无本模组客户端设计，不再依赖客户端缺失的使用时长/动作钩子；逻辑客户端副本仍不会启动服务端蓄力。正确且受支持的部署方式仍是独立专用服务器安装本 jar，客户端不要安装 `tinkers_cataclysm`。
 
 ## 开发与验证
 
 ### 数据与视觉校验
 
-- 11 个自有配方（10 个强化 + 1 个材料映射）的材料、数量、槽位、适用条件、最高等级均通过解析核对；确认材料为 1 级、可制作、六类属性与三材料特性完整，13 个显示占位成功加载，无客户端源码、自有流体或冶炼配方残留。
+- 11 个自有配方（10 个强化 + 1 个材料映射）的材料、数量、槽位、适用条件、最高等级均通过解析核对；确认材料为 1 级、可制作、六类属性与三材料特性完整，13 个显示占位与 1 个隐藏翼标记强化成功加载，无客户端源码、自有流体或冶炼配方残留。
 - 资源包通过格式、双语全文、生成配置、法阵无雾化着色器与贴图完整性校验：3 张 32×32 调色板素材以及按匠魂 3.7.2 部件清单生成的 120 张腾炎专属 PNG 全部存在、尺寸正确；`rendertype_beacon_beam.fsh` 不包含雾化混合，配套 `.json` 不再传入雾 uniform；成品 zip 内容与 `resourcepack/` 逐字节一致。
 - 材质生成算法经过对照：按同一步骤重算匠魂自带的 120 张皇后史莱姆成品，逐像素 120/120 完全一致；预览中的组装与单件样图即由本次生成的腾炎 PNG 制作。
 
@@ -217,27 +221,27 @@ require-resource-pack=true
 - 启动：`gradlew.bat runServer --offline --console=plain`（本地开发运行；`--nogui`）。
 - 开发运行时类路径是目录而非最终 jar，因此 Gradle 的 `server` run 额外传入 `--mixin.config tinkers_cataclysm.mixins.json`；最终 jar 则由 `META-INF/MANIFEST.MF` 的 `MixinConfigs` 让 Mixin 自动发现（清单已校验）。
 - 调试日志确认：`Registering mixin config: tinkers_cataclysm.mixins.json`、`Preparing tinkers_cataclysm.mixins.json (1)`、`Mixing InteractionHandlerMixin from tinkers_cataclysm.mixins.json into slimeknights.tconstruct.tools.logic.InteractionHandler`。
-- 干净测试世界启动成功：Tinkers 日志为 `Loaded 107 dynamic modifiers`（Tinkers 原有 94 个 + 本模组 13 个显示占位）；48 个材料照常加载。一次初次配置的空 `modules` 占位失败已定位并修复，最终世界与日志无本模组加载错误。
-- 通过 RCON 管理运行中的专用服务端，管理员命令 `/tcat_selftest` 在最终 0.2.11 源码上运行一次并给出 **17/17 passed**（存档日志 `verification/server-selftest-0.2.11.log`），随后 `stop` 正常关服、端口关闭。
+- 干净测试世界启动成功：Tinkers 日志为 `Loaded 108 dynamic modifiers`（Tinkers 原有 94 个 + 本模组 13 个显示占位 + 1 个隐藏翼标记）；48 个材料照常加载。一次初次配置的空 `modules` 占位失败已定位并修复，最终世界与日志无本模组加载错误。
+- 通过 RCON 管理运行中的专用服务端，管理员命令 `/tcat_selftest` 在最终 0.2.12 源码上运行一次并给出 **17/17 passed**（存档日志 `verification/server-selftest-0.2.12.log`），随后 `stop` 正常关服、端口关闭。
 - 17 项自检：
-  1. 注册项/材料数据：tier 1、`craftable`、材料定义与六类属性、13 个静态强化及其 hooks；服务端没有本命名空间的自定义物品/方块/流体；`ModifierManager.getValue` 解析为真实服务端类且 13 个 `ComposableModifier` 显示占位已由数据包加载。
+  1. 注册项/材料数据：tier 1、`craftable`、材料定义与六类属性、13 个静态强化及其 hooks；服务端没有本命名空间的自定义物品/方块/流体；`ModifierManager.getValue` 解析为真实服务端类且 13 个 `ComposableModifier` 显示占位与隐藏翼标记已由数据包加载。
   2. 灾变：腾炎绑定结（`tconstruct:extra`）材料属性带灾变；仅装灾变时，工具实际特质列表只有灾变，没有 `tconstruct:netherite` 或 `tconstruct:unbreakable`。属性 NBT 与同材料、直接安装下界合金+不毁的参照工具一致，`tconstruct:indestructible`（物品不毁于火焰/熔岩）标记存在，`ToolDamageUtil.damage` 无法对灾变工具造成耐久损失、无灾变基准对照则会正常损失耐久；虚空侵蚀不派生，也不获得这些效果。逐个验证其余 11 个既有修正都派生 1 层灾变，并实际获得火焰免疫与耐久提升；两来源、三来源以及“已带灾变再加派生来源”均只保留 1 层灾变，原有真实的 Netherite/Unbreakable 升级不会被覆盖或丢失。
   3. 部件制作台：原料配方将腾炎锭解析为 ignitium、1 锭=1 单位；用匠魂真实的 `PartRecipe.partialMatch/matches/assemble` 和通用模板逐项验证 14 种可用图案及成本，产物材料均为 `tinkers_cataclysm:ignitium`；弓弦不在可用列表。
   4. 11 个自有配方数量正确、10 个 `ModifierRecipe` 解析后的材料数量/槽位/最高等级正确；熔岩行者已从护腿升级迁为靴子能力，无冶炼/浇筑/熔化配方。
   5. 炽热烙印叠层上限 5、15 秒/层；炽魂的暴击/满蓄力弓触发；燃烧之血回复；狂躁 +1/+2 与原有力量恢复；熔铸火焰 18/30 tick 剩余时 20 伤害变 8 并重置 30 tick；熔岩明视烙印与 10 秒冷却；火环点燃/20% 烙印；虚空侵蚀每级 +3%。
   6. 未焚之魂（0.2.11 服务端心跳架构）：用真实 `ItemStack.use` 开始蓄力后，自检明确验证服务端 `isUsingItem()==false`（模拟无本模组客户端原版预测被丢弃的路径），且工具没有匠魂 active modifier/旧 CHARGING NBT。按住期间每隔 `HOLD_REQUEST_INTERVAL_TICKS=5` tick 再发真实右键请求：不重置起点，第 29 tick 仍无法阵，原按下后的第 30 tick（1.5 秒）生成真实蓝色等待态 `Flame_Strike_Entity`，初始半径约 1.545 格。停止请求后，直到 `HOLD_TIMEOUT_TICKS=5` tick 仍保持蓄力，下一 tick 才由服务端判定松开、移除法阵并应用完整 10 秒冷却；从最后一次确认请求的 tick 计算蓄力时长，因此测试得到精确的 0.3 威力，不会把等待超时的空转计入强化。开始即零移速、击退抗性 +0.5、受伤减半；把玩家移动 1 格/抬高并赋速度，以及蓄力到 60 tick 后移动 7 格再赋速度，均只被服务端拉回水平 X/Z 锚点，Y 位移和竖直速度保留，同时验证原视角旋转（yaw 37.5 / pitch 18.25）不变；临时属性在结束/取消/死亡/退出/换维度时移除。法阵每 10 tick 对范围内目标造成恰好 3 点伤害，9 tick 不重复、第 10 tick 再造成 3 点，并以确定性随机种子验证 15% 烙印判定成功只加一层、失败不加层；范围外不受伤。松手释放从固定法阵中心爆炸：旧 2.25 格爆炸够不到但新 2.835 格半径内含的目标受伤，超出新半径的目标与施放者不受伤。强化暴击在玩家头顶上方 2 格生成蓝色 `Ignis_Fireball_Entity`；前 9 tick 未武装、仅每 tick 上浮 0.025 格，共 0.225 格，水平不漂移；第 10 tick 才朝目标当前中心发射并命中、伤害目标；第二枚火球在第 4 tick 清内存索引后从持久数据恢复，丢失目标仍按原进度上浮、第 10 tick 不取消并朝最后已知目标中心发射。最后验证正常释放与仅 25 tick 心跳的短蓄力都进入 10 秒冷却、冷却中无法再蓄力，且短蓄力不爆炸、不进入强化。
-  7. 灼伤大气：默认启用、ELYTRA 标记；创造模式且有 `mayfly/flying` 时启用能力会暂时让出创造飞行且保留 ELYTRA，关闭能力恢复 `mayfly`，再次开启重新让出；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）后，胸甲 `canElytraFly` 立即变 false、飞行钩子要求停止；再次切换恢复。
-  8. 熔岩行者：护腿上的旧位置不触发，靴子层才激活；解析到熔岩表面锚点并执行服务端表面着地/速度逻辑；0.2.11 起不再创建任何幽灵方块或需要清理的客户端平台状态；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
+  7. 灼伤大气：默认启用、ELYTRA 标记；`reconcile` 会为旧胸甲补入数据驱动的 `scorching_atmosphere_wings`（`ComposableModifier`），关闭能力时该标记从 `tic_upgrades` 移除、胸甲 `canElytraFly` 立即变 false，再次开启恢复；创造模式且有 `mayfly/flying` 时启用能力会暂时让出创造飞行且保留 ELYTRA，关闭能力恢复 `mayfly`，再次开启重新让出；直接调用匠魂服务端 `InteractionHandler.startArmorInteract(fake, LEGS, NORMAL)`（即 `TinkerControlPacket` 到达后的同一服务端入口）同样触发切换。
+  8. 熔岩行者：护腿上的旧位置不触发，靴子层才激活；解析到熔岩表面锚点；`computePlatform` 生成的 5×5 客户端碰撞面只包含附近熔岩方块且覆盖脚下的熔岩块；火等不阻挡移动的非流体方块不会中止表面搜索；激活时 `LivingAttackEvent(LAVA)` 被取消且 300 tick 着火被清零，潜行时不取消；创造飞行、无重力时失效。灵锻与骇人之恶的半径 6 命中旧 4 格之外、8 格处不命中，灵锻 80 tick 冷却与骇人之恶低血量增益/冷却正常。
 - 自检在无玩家专用服务端中以 Forge `FakePlayer` 运行，验证的是服务端行为、数据载入与 Mixin 桥接。**客户端实际预测与位置校正后的画面手感不能由 `FakePlayer` 验证**，仍需图形客户端实机确认；本次没有把源码推演或 FakePlayer 自检当作图形客户端验收。
 
 ### 最终产物校验值
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.11.jar` | 118765 | SHA-256 `146689cb3bd5d7a67e4757176d38e1b213923fbcfd885e5587d985f76c4e0f94` |
-| `tinkers_cataclysm-server-resources-0.2.11.zip` | 82745 | SHA-256 `710bdc7de50f33cf50d855ca52697c7d608e61680879f1974e150cdc3fd89e85`；SHA-1 `d277733aa2dceb6593b9636c45505bde1066c204` |
+| `tinkers_cataclysm-0.2.12.jar` | 122531 | SHA-256 `e245f75f0017f0c53f3fd78e436ec17908b3b821b1a50fc5edb351877e9ce4cc` |
+| `tinkers_cataclysm-server-resources-0.2.12.zip` | 82772 | SHA-256 `4e39c08f137ab1a0312307c687b110d7293b5d43c6f47c26ebded9b4244873aa`；SHA-1 `d9af02b8685eef15d246bf51e9f9c7aa88478508` |
 
-发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。0.2.11 修复两项实际测试问题：灼伤大气在创造模式启用期间暂时让出创造飞行、关闭/脱甲后恢复，并在切换时发送完整物品栏快照；熔岩行者彻底移除幽灵方块方案，改为只由服务端校正 Y 高度、保留水平速度与视角的无状态实现。0.2.10 的水平锚点蓄力、5 tick 松手超时、服务端 `ACTIVE_CHARGES` 状态机、旧标记清理与 0.2.6 灾变派生保持不变。资源包内容未变（仅随版本改名），已部署旧资源包的客户端无需更改 SHA-1。
+发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。0.2.12 修复两项实际测试问题：(1) 灼伤大气的 ELYTRA 易变标记会被客户端匠魂重建清掉，改为随开关增删数据驱动的隐藏翼标记强化并在每 tick 回填；(2) 熔岩行者改为逐玩家 5×5 客户端屏障碰撞面（对照 1.20.1 灾变腾炎靴子的站上流体碰撞），不再用 Y 轴瞬移校正。0.2.10 的水平锚点蓄力、5 tick 松手超时、服务端 `ACTIVE_CHARGES` 状态机、旧标记清理与 0.2.6 灾变派生保持不变。此版资源包新增隐藏翼标记的名称文本，SHA-1 已更新。
 
 ### 仓库目录
 

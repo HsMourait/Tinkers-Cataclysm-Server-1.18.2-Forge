@@ -87,7 +87,10 @@ public final class CombatEvents {
     @SubscribeEvent
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
-            if (event.player instanceof ServerPlayer serverPlayer) ScorchingAtmosphereModifier.syncCreativeFlight(serverPlayer);
+            if (event.player instanceof ServerPlayer serverPlayer) {
+                ScorchingAtmosphereModifier.reconcile(serverPlayer);
+                ScorchingAtmosphereModifier.syncCreativeFlight(serverPlayer);
+            }
             LavaWalkerManager.tick(event.player);
             UnburnedSoulModifier.tickCharging(event.player);
             SoulSigilManager.tickPlayer(event.player);

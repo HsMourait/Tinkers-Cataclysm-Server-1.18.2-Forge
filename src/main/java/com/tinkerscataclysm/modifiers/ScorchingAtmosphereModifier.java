@@ -55,6 +55,46 @@ public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implem
         return !tool.getPersistentData().getBoolean(DISABLED_TAG);
     }
 
+    /**
+     * True when the chestplate's upgrade list carries the data-driven wing-flag carrier. Tinkers rebuilds
+     * tic_volatile_data on the client whenever an ItemStack is received from the server (ItemStack.setTag calls
+     * verifyTagAfterLoad). The server-only static modifier does not exist on that client, so its addVolatileData
+     * never runs there. tconstruct:volatile_flag on this data-driven modifier reconstructs the ELYTRA flag during the
+     * client rebuild, and removing it is what makes the toggle-off state visible to the client's canElytraFly check.
+     */
+    public static boolean hasWingFlag(IToolStackView tool) {
+        return tool.getUpgrades().getLevel(Modifiers.SCORCHING_ATMOSPHERE_WINGS_ID) > 0;
+    }
+
+    /** Adds or removes the data-driven wing flag carrier. ToolStack already rebuilds stats when it is applied. */
+    private static void setWingFlag(ToolStack tool, boolean enabled) {
+        boolean has = hasWingFlag(tool);
+        if (enabled && !has) {
+            tool.addModifier(Modifiers.SCORCHING_ATMOSPHERE_WINGS_ID, 1);
+        } else if (!enabled && has) {
+            tool.removeModifier(Modifiers.SCORCHING_ATMOSPHERE_WINGS_ID, 1);
+        }
+    }
+
+    /**
+     * Repairs the client-visible wing flag for chestplates built before the flag existed (0.2.11 and earlier) and
+     * drops a stale carrier left behind by an interrupted toggle. Cheap enough for the per-player server tick: it only
+     * rebuilds the stack when the flag is out of sync with the persistent enabled state.
+     */
+    public static void reconcile(ServerPlayer player) {
+        ItemStack chest = player.getItemBySlot(EquipmentSlot.CHEST);
+        if (ModifierUtil.getModifierLevel(chest, Modifiers.SCORCHING_ATMOSPHERE_ID) <= 0) return;
+        ToolStack tool = ToolStack.from(chest);
+        boolean enabled = isEnabled(tool);
+        if (hasWingFlag(tool) == enabled) return;
+        setWingFlag(tool, enabled);
+        tool.rebuildStats();
+        ItemStack rebuiltChest = tool.updateStack(chest);
+        player.setItemSlot(EquipmentSlot.CHEST, rebuiltChest);
+        if (player.connection != null) player.inventoryMenu.sendAllDataToRemote();
+        if (player.containerMenu != player.inventoryMenu) player.containerMenu.broadcastChanges();
+    }
+
     /** Reads the toggle from the currently worn chestplate. Missing or non-modifiable chestplates read as enabled. */
     public static boolean isEnabled(LivingEntity entity) {
         ItemStack chest = entity.getItemBySlot(EquipmentSlot.CHEST);
@@ -102,6 +142,7 @@ public class ScorchingAtmosphereModifier extends CataclysmDerivedModifier implem
         ToolStack tool = ToolStack.from(chest);
         boolean enabled = !isEnabled(tool);
         tool.getPersistentData().putBoolean(DISABLED_TAG, !enabled);
+        setWingFlag(tool, enabled);
         // Re-run the normal Tinkers rebuild: it derives tic_volatile_data from persistent data, so ELYTRA is added or
         // removed in exactly the same field ModifiableArmorItem.canElytraFly reads on the client.
         tool.rebuildStats();

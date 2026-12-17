@@ -90,6 +90,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.TreeMap;
 
 /** Server-side, disposable integration checks runnable through /tcat_selftest. They use a Forge FakePlayer. */
@@ -956,6 +957,21 @@ public final class SelfTests {
         ModifierEntry entry = new ModifierEntry(Modifiers.SCORCHING_ATMOSPHERE_ID, 1);
         ToolStack tool = ToolStack.from(chest);
         check(ScorchingAtmosphereModifier.isEnabled(fake), "Scorching Atmosphere should default to enabled");
+        check(!ScorchingAtmosphereModifier.hasWingFlag(tool), "fresh chestplate unexpectedly already carries the wing flag modifier");
+        // The client rebuilds tic_volatile_data from the upgrade list; the data-driven carrier must be present there
+        // for the client-side canElytraFly predicate to see ELYTRA. reconcile() adds it on the first server tick.
+        ScorchingAtmosphereModifier.reconcile(fake);
+        tool = ToolStack.from(chest);
+        check(ScorchingAtmosphereModifier.hasWingFlag(tool), "reconcile did not add the data-driven wing flag carrier");
+        check(ModifierManager.getValue(Modifiers.SCORCHING_ATMOSPHERE_WINGS_ID) instanceof ComposableModifier,
+                "wing flag carrier must be a data-driven composable modifier available on clients as well");
+        // Prove the data-driven path alone: a chestplate that only has the wing carrier in its upgrade list must get
+        // the same volatile flag from the dynamic tconstruct:volatile_flag module that the client-side rebuild runs.
+        ItemStack carrierOnly = makeStableTool(TinkerTools.plateArmor.get(ArmorSlotType.CHESTPLATE).asItem(), new ModifierId[0], new int[0]);
+        ToolStack carrierTool = ToolStack.from(carrierOnly);
+        carrierTool.addModifier(Modifiers.SCORCHING_ATMOSPHERE_WINGS_ID, 1);
+        check(carrierOnly.getItem().canElytraFly(carrierOnly, fake),
+                "data-driven wing flag module did not rebuild the ELYTRA flag by itself");
         check(!modifier.elytraFlightTick(tool, entry, fake, 1), "enabled state should keep flying");
         check(chest.getItem().canElytraFly(chest, fake), "volatile ELYTRA flag missing; armor cannot start elytra flight");
         // In Creative, vanilla gives jump to double-tap flight before elytra. Enabled Scorching must hand the jump key
@@ -968,11 +984,13 @@ public final class SelfTests {
         check(chest.getItem().canElytraFly(chest, fake), "creative handoff lost the ELYTRA flag needed to start the wing");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the armor-interact call");
         check(!ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere off");
+        check(!ScorchingAtmosphereModifier.hasWingFlag(ToolStack.from(chest)), "disabling the wing did not remove the client-visible ELYTRA flag carrier");
         check(!chest.getItem().canElytraFly(chest, fake), "disabled wing still exposes ELYTRA to the client-side canElytraFly check");
         check(fake.getAbilities().mayfly && !fake.getAbilities().flying, "disabling Scorching did not restore creative mayfly");
         check(modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 2), "disabled state should stop flying");
         check(InteractionHandler.startArmorInteract(fake, EquipmentSlot.LEGS, TooltipKey.NORMAL), "Tinkers leggings did not accept the second armor-interact call");
         check(ScorchingAtmosphereModifier.isEnabled(fake), "server-side Tinkers leggings-interact bridge should toggle Scorching Atmosphere back on");
+        check(ScorchingAtmosphereModifier.hasWingFlag(ToolStack.from(chest)), "re-enabling the wing did not restore the client-visible ELYTRA flag carrier");
         check(!fake.getAbilities().mayfly && !fake.getAbilities().flying, "re-enabling Scorching in creative did not hand jump back to the wing");
         check(chest.getItem().canElytraFly(chest, fake), "re-enabled wing did not restore the ELYTRA flag");
         check(!modifier.elytraFlightTick(ToolStack.from(chest), entry, fake, 3), "re-enabled state should keep flying");
@@ -1005,7 +1023,27 @@ public final class SelfTests {
             fake.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
             fake.setItemSlot(EquipmentSlot.FEET, boots);
             check(LavaWalkerModifier.isActive(fake), "Lava Walker did not activate from worn boots");
+            fake.getAbilities().flying = true;
+            check(!LavaWalkerModifier.isActive(fake), "creative flight must disable Lava Walker");
+            fake.getAbilities().flying = false;
+            fake.setNoGravity(true);
+            check(!LavaWalkerModifier.isActive(fake), "no-gravity must disable Lava Walker");
+            fake.setNoGravity(false);
             check(LavaWalkerManager.findLavaSupportY(fake) == lavaPos.getY(), "lava surface anchor was not resolved beneath the player");
+            Set<BlockPos> platform = LavaWalkerManager.computePlatform(level, lavaPos.getX(), lavaPos.getZ(), lavaPos.getY());
+            check(platform.contains(lavaPos), "client collision shelf did not cover the lava block under the player");
+            check(platform.size() <= 25 && platform.stream().allMatch(pos -> level.getFluidState(pos).is(FluidTags.LAVA)),
+                    "client collision shelf must contain only nearby lava blocks");
+            BlockPos above = lavaPos.above();
+            BlockState abovePrevious = level.getBlockState(above);
+            try {
+                level.setBlockAndUpdate(above, Blocks.FIRE.defaultBlockState());
+                fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 3.0, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
+                check(LavaWalkerManager.findLavaSupportY(fake) == lavaPos.getY(), "non-solid fire above lava must not stop the surface search");
+            } finally {
+                level.setBlockAndUpdate(above, abovePrevious);
+                fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 0.82, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
+            }
             modifier.onInventoryTick(ToolStack.from(boots), entry, level, fake, 0, false, true, boots);
             check(fake.isOnGround(), "Lava Walker did not set the player on ground at the lava surface");
             check(fake.getDeltaMovement().y >= 0.0, "Lava Walker did not cancel downward motion: " + fake.getDeltaMovement().y);
