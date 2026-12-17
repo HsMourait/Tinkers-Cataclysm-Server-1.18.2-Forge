@@ -1,4 +1,4 @@
-# Tinkers' Cataclysm — Server 0.2.0
+# Tinkers' Cataclysm — Server 0.2.1
 
 为 **Minecraft 1.18.2 / Forge 40.3.0** 制作的匠魂 3 × 灾变兼容模组的**仅服务端版**。服务端安装本模组，客户端只安装原有的匠魂 / 灾变依赖，不需要、也不应安装 `tinkers_cataclysm`。
 
@@ -10,8 +10,8 @@
 
 | 用途 | 路径 |
 |---|---|
-| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.0.jar` |
-| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.0.zip` |
+| 服务端模组 | `build/libs/tinkers_cataclysm-0.2.1.jar` |
+| 可选客户端显示资源包 | `build/libs/tinkers_cataclysm-server-resources-0.2.1.zip` |
 
 ![腾炎材质预览](docs/ignitium-material-preview.png)
 
@@ -24,7 +24,7 @@
 | Mantle | 1.9.54 | 双端 |
 | L_Ender's Cataclysm | 0.51（1.18.2） | 双端 |
 | Citadel | 1.11.3（本次开发验证版本） | 双端 |
-| `tinkers_cataclysm-0.2.0.jar` | 0.2.0 服务端版 | **仅服务端** |
+| `tinkers_cataclysm-0.2.1.jar` | 0.2.1 服务端版 | **仅服务端** |
 
 - 服务端：将上表 jar 与依赖放入服务端 `mods/`。不要放旧的 1.0.0 双端 jar，也不要同时放原目录的双端版 0.2.0 jar。
 - 客户端：安装 Forge、Mantle、Tinkers' Construct、Cataclysm（及其 Citadel）即可；**不要在客户端放 `tinkers_cataclysm`**。
@@ -45,7 +45,7 @@
 手动启用：把 zip 复制到客户端 `resourcepacks/`（不要解压），在游戏内启用。服务器推送：把 zip 放到静态 HTTP(S) 托管，然后在 `server.properties` 写：
 
 ```properties
-resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.0.zip
+resource-pack=https://你的域名/tinkers_cataclysm-server-resources-0.2.1.zip
 resource-pack-sha1=6921a888a707a8be7930db1e62de387422e3fd07
 resource-pack-prompt=启用 Tinkers' Cataclysm Server 资源包以显示腾炎材料与强化文本
 require-resource-pack=true
@@ -217,8 +217,8 @@ require-resource-pack=true
 
 | 产物 | 字节数 | 校验值 |
 |---|---:|---|
-| `tinkers_cataclysm-0.2.0.jar` | 95523 | SHA-256 `d5ebf13eda823bbb3b95cfe4fc6ef52fdd60a49b5423e6d1c97cb3068ad92d68` |
-| `tinkers_cataclysm-server-resources-0.2.0.zip` | 81374 | SHA-256 `5b3bd8f9ff4919c23a0483c9690a66f3c0a6e13438a8f515d38b3daba6861a10`；SHA-1 `6921a888a707a8be7930db1e62de387422e3fd07` |
+| `tinkers_cataclysm-0.2.1.jar` | 95523 | SHA-256 `8fd689ff9f3149ff1df9163de7c3c481ce1c14cfc7b5b06579d2cb0980b6aabe` |
+| `tinkers_cataclysm-server-resources-0.2.1.zip` | 81374 | SHA-256 `5b3bd8f9ff4919c23a0483c9690a66f3c0a6e13438a8f515d38b3daba6861a10`；SHA-1 `6921a888a707a8be7930db1e62de387422e3fd07` |
 
 发布构建：`gradlew.bat build --offline`（BUILD SUCCESSFUL）。本次特性修复只改了服务端 Java、熔岩行者配方与文档，可选资源包的校验值未变。
 
