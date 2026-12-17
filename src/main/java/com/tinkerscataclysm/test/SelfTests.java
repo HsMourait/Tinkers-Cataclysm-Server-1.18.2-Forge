@@ -147,6 +147,8 @@ public final class SelfTests {
 
     private static void resetPlayer(FakePlayer fake) {
         fake.stopUsingItem();
+        UnburnedSoulModifier.clearChargeState(fake);
+        SoulSigilManager.clearCharge(fake.getUUID());
         fake.getInventory().clearContent();
         fake.removeAllEffects();
         fake.setHealth(fake.getMaxHealth());
@@ -241,7 +243,7 @@ public final class SelfTests {
         check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "Blazing Soul MODIFIER_TRAITS hook missing");
         check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_LAUNCH) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Blazing Soul hooks missing");
         check(Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Burning Blood hooks missing");
-        check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.GENERAL_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT), "Unburned Soul hooks missing (including the general-interaction fallback)");
+        check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && !Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.GENERAL_INTERACT), "Unburned Soul must register only right-click start and melee; old general-interaction item-use hooks must stay unused");
         check(Modifiers.LAVA_SIGHT.get().getHooks().hasHook(TinkerHooks.DAMAGE_DEALT), "Lava Sight DAMAGE_DEALT hook missing");
         check(Modifiers.SCORCHING_ATMOSPHERE.get().getHooks().hasHook(TinkerHooks.ELYTRA_FLIGHT), "Scorching Atmosphere ELYTRA_FLIGHT hook missing");
         check(Modifiers.FIRE_RING.get().getHooks().hasHook(TinkerHooks.DAMAGE_TAKEN), "Fire Ring DAMAGE_TAKEN hook missing");
@@ -579,6 +581,19 @@ public final class SelfTests {
                 entity -> entity.getOwner() == fake && entity.isSoul()).stream().findFirst().orElse(null);
     }
 
+    /** Simulates the vanilla client's repeated right-click requests while the server-only charge is held. */
+    private static void advanceHeldCharge(FakePlayer fake, ItemStack stack, int startTick, int targetTick) {
+        while (fake.tickCount < targetTick) {
+            fake.tickCount++;
+            if ((fake.tickCount - startTick) % UnburnedSoulModifier.HOLD_REQUEST_INTERVAL_TICKS == 0) {
+                InteractionResultHolder<ItemStack> request = stack.use(fake.level, fake, InteractionHand.MAIN_HAND);
+                check(request.getResult().consumesAction() && UnburnedSoulModifier.isCharging(fake),
+                        "hold request at tick " + fake.tickCount + " restarted or lost the charge");
+            }
+            UnburnedSoulModifier.tickCharging(fake);
+        }
+    }
+
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
         resetPlayer(fake);
         check(SoulFlameEffects.MIN_CHARGE_TICKS == 30, "minimum charge must be 1.5 seconds (30 ticks)");
@@ -595,64 +610,66 @@ public final class SelfTests {
         check(Math.abs(SoulSigilManager.BRAND_CHANCE - 0.15f) < 0.00001f, "sigil Blazing Brand chance must be 15%");
         check(SoulSigilManager.brandRollSucceeds(0.0f) && SoulSigilManager.brandRollSucceeds(0.1499f) && !SoulSigilManager.brandRollSucceeds(0.15f) && !SoulSigilManager.brandRollSucceeds(0.9999f), "Blazing Brand roll boundary is not 15%");
 
-        // Regression: while right click is held, the client can send another use request before it has received the
-        // using-item state. That repeated request must not restart the charge clock or duplicate its root attributes.
-        ItemStack repeatStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
-        fake.setItemSlot(EquipmentSlot.MAINHAND, repeatStack);
-        InteractionResultHolder<ItemStack> firstUse = repeatStack.use(level, fake, InteractionHand.MAIN_HAND);
-        check(firstUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "real right-click use did not enter the charging state");
-        ToolStack repeatTool = ToolStack.from(fake.getUseItem());
-        check(repeatTool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) == 1 && repeatTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "real Unburned Soul tool lacks its own or the derived Cataclysm entry");
-        check(fake.getUseItem().getUseDuration() > 1_000_000, "real right-click charge is not unlimited");
-        int firstStart = repeatTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start"));
-        int remainingBeforeRepeat = fake.getUseItemRemainingTicks();
-        fake.tickCount = firstStart + 20;
-        InteractionResultHolder<ItemStack> repeatedUse = repeatStack.use(level, fake, InteractionHand.MAIN_HAND);
-        check(repeatedUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "repeated use request interrupted the original charge");
-        check(repeatTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start")) == firstStart, "repeated use request restarted the charge clock");
-        check(fake.getUseItemRemainingTicks() == remainingBeforeRepeat && fake.getUseItem().getUseDuration() > 1_000_000, "repeated use request reset the unlimited use duration");
-        // The original press was at firstStart. The repeated request arrived 20 ticks later; at tick 30 the full
-        // 1.5-second charge must still produce the sigil and release exactly as it would without that extra request.
-        UnburnedSoulModifier repeatModifier = new UnburnedSoulModifier();
-        ModifierEntry repeatEntry = new ModifierEntry(Modifiers.UNBURNED_SOUL_ID, 1);
-        fake.tickCount = firstStart + SoulFlameEffects.MIN_CHARGE_TICKS;
-        repeatModifier.onUsingTick(repeatTool, repeatEntry, fake, 0);
-        check(SoulSigilManager.hasCharge(fake.getUUID()), "repeated use request reset the charge and prevented the sigil at 1.5 seconds");
-        fake.releaseUsingItem();
-        check(!fake.isUsingItem() && !UnburnedSoulModifier.isCharging(fake), "real release after repeated use left the player charging");
-        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "holding through the repeated use request did not enter the empowered state");
-        check(fake.getCooldowns().isOnCooldown(repeatStack.getItem()), "real release after repeated use did not apply the cooldown");
-        check(!SoulSigilManager.hasCharge(fake.getUUID()), "real release after repeated use left the charge sigil behind");
+        // Regression for a dedicated server with an unmodified Tinkers client: vanilla discards its predicted item
+        // use because the client lacks this mod's duration hook and therefore never sends RELEASE_USE_ITEM.
+        // Repeated use requests are the hold signal; after they stop the server must end the charge, fire its
+        // effects, remove the sigil and apply the cooldown without any client class or Tinkers active marker.
+        resetPlayer(fake);
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        double pollBaseSpeed = fake.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        ItemStack pollStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, pollStack);
+        ToolStack pollTool = ToolStack.from(pollStack);
+        // Stage the exact kind of stuck NBT saved by the live 0.2.8 test session; the first new use must clean it.
+        pollTool.getPersistentData().putBoolean(TinkersCataclysm.id("unburned_soul_charging"), true);
+        pollTool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 500);
+        ModifierUtil.startUsingItem(pollTool, Modifiers.UNBURNED_SOUL_ID, fake, InteractionHand.MAIN_HAND);
+        check(ModifierUtil.getActiveModifier(pollTool) != null, "could not stage the legacy stuck charge marker");
+        fake.stopUsingItem();
+        InteractionResultHolder<ItemStack> firstUse = pollStack.use(level, fake, InteractionHand.MAIN_HAND);
+        check(firstUse.getResult().consumesAction() && UnburnedSoulModifier.isCharging(fake), "real right-click use did not enter the server-owned charging state");
+        check(!fake.isUsingItem(), "the charge must not rely on the client-discarded vanilla using state");
+        check(pollTool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) == 1 && pollTool.getModifiers().getLevel(Modifiers.CATACLYSM_ID) == 1, "real Unburned Soul tool lacks its own or the derived Cataclysm entry");
+        check(ModifierUtil.getActiveModifier(pollTool) == null && !pollTool.getPersistentData().getBoolean(TinkersCataclysm.id("unburned_soul_charging")), "new charge must not depend on Tinkers' active marker or the old tool flag");
+        int firstStart = fake.tickCount;
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + 20);
+        check(UnburnedSoulModifier.isCharging(fake) && fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "repeated hold requests restarted or lost the rooted charge");
+        check(!SoulSigilManager.hasCharge(fake.getUUID()), "a repeated request at tick 20 created the sigil too early");
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.MIN_CHARGE_TICKS - 1);
+        check(UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "sigil existed before the original press had been held for 1.5 seconds");
+        advanceHeldCharge(fake, pollStack, firstStart, firstStart + SoulFlameEffects.MIN_CHARGE_TICKS);
+        check(UnburnedSoulModifier.isCharging(fake) && SoulSigilManager.hasCharge(fake.getUUID()), "repeated hold requests prevented the sigil at the original 1.5-second mark");
+        int lastHeldRequest = firstStart + SoulFlameEffects.MIN_CHARGE_TICKS;
+        for (int t = lastHeldRequest + 1; t <= lastHeldRequest + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+            fake.tickCount = t;
+            UnburnedSoulModifier.tickCharging(fake);
+            check(UnburnedSoulModifier.isCharging(fake), "charge ended before missing requests exceeded one polling timeout at tick " + t);
+        }
+        fake.tickCount = lastHeldRequest + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+        UnburnedSoulModifier.tickCharging(fake);
+        check(!UnburnedSoulModifier.isCharging(fake), "stopping use requests did not release the charge at the hold timeout");
+        check(!fake.isUsingItem(), "test must still cover the client-without-mod path with no vanilla using state");
+        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "server-detected release did not enter the empowered state");
+        check(fake.getCooldowns().isOnCooldown(pollStack.getItem()) && Math.abs(fake.getCooldowns().getCooldownPercent(pollStack.getItem(), 0.0f) - 1.0f) < 0.001f, "server-detected release did not apply the full 10-second cooldown");
+        check(!SoulSigilManager.hasCharge(fake.getUUID()), "server-detected release left the charge sigil behind");
+        check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - pollBaseSpeed) < 1.0E-8, "server-detected release did not restore movement speed");
         SoulFlameEffects.clearDelayedFireballTracking();
-        UnburnedSoulModifier.clearChargeLock(fake);
         resetPlayer(fake);
 
-        // Regression: if Tinkers active-modifier marker disappears while vanilla still reports the item as in use,
-        // the player must not be left holding a dead charge. Server-tick progression and the general interaction
-        // fallback must still grow the sigil, keep the root and finish the empowered release.
-        ItemStack fallbackStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
-        fake.setItemSlot(EquipmentSlot.MAINHAND, fallbackStack);
-        InteractionResultHolder<ItemStack> fallbackUse = fallbackStack.use(level, fake, InteractionHand.MAIN_HAND);
-        check(fallbackUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "fallback-path charge did not start");
-        ToolStack fallbackTool = ToolStack.from(fake.getUseItem());
-        int fallbackStart = fallbackTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start"));
-        fake.tickCount = fallbackStart + 10;
+        // Switching hotbar slots must cancel the anchored charge instead of leaving an invisible lock or sigil.
+        fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
+        double cancelBaseSpeed = fake.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        ItemStack cancelStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, cancelStack);
+        int cancelStart = fake.tickCount;
+        check(cancelStack.use(level, fake, InteractionHand.MAIN_HAND).getResult().consumesAction() && UnburnedSoulModifier.isCharging(fake), "hotbar-switch charge test could not start charging");
+        fake.tickCount = cancelStart + 12;
+        fake.setItemSlot(EquipmentSlot.MAINHAND, makeStableTool(TinkerTools.sword.get(), Modifiers.VOID_EROSION_ID));
         UnburnedSoulModifier.tickCharging(fake);
-        ModifierUtil.finishUsingItem(fallbackTool);
-        check(ModifierUtil.getActiveModifier(fallbackTool) == null, "test setup could not clear Tinkers active modifier");
-        check(fake.isUsingItem(), "clearing Tinkers active modifier unexpectedly stopped vanilla item use");
-        check(UnburnedSoulModifier.isCharging(fake), "charge was lost when Tinkers active-modifier marker disappeared");
-        fake.tickCount = fallbackStart + SoulFlameEffects.MIN_CHARGE_TICKS;
-        UnburnedSoulModifier.tickCharging(fake);
-        check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root was lost after Tinkers active-modifier marker disappeared");
-        check(SoulSigilManager.hasCharge(fake.getUUID()), "server-tick progression did not manifest the sigil after active-modifier loss");
-        fake.releaseUsingItem();
-        check(!fake.isUsingItem() && !UnburnedSoulModifier.isCharging(fake), "fallback release left the player charging");
-        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "fallback release after active-modifier loss did not enter the empowered state");
-        check(fake.getCooldowns().isOnCooldown(fallbackStack.getItem()), "fallback release after active-modifier loss did not apply the cooldown");
-        check(!SoulSigilManager.hasCharge(fake.getUUID()), "fallback release after active-modifier loss left the charge sigil behind");
-        SoulFlameEffects.clearDelayedFireballTracking();
-        UnburnedSoulModifier.clearChargeLock(fake);
+        check(!UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "switching away from the charging tool left an active charge or sigil");
+        check(fake.getCooldowns().isOnCooldown(cancelStack.getItem()), "switching away from a short charge did not apply its cooldown");
+        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) == 0L, "switching away from a charge unexpectedly released its explosion");
+        check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - cancelBaseSpeed) < 1.0E-8, "switching away from a charge left the player rooted");
         resetPlayer(fake);
 
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
@@ -679,8 +696,9 @@ public final class SelfTests {
         Zombie lostTarget = null;
         Ignis_Fireball_Entity persistedFireball = null;
         try {
-            InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+            InteractionResult use = sword.use(level, fake, InteractionHand.MAIN_HAND).getResult();
             check(use.consumesAction(), "right-click charge did not start");
+            check(!fake.isUsingItem(), "main charge test must run with the client-discarded vanilla using state");
             check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root did not start immediately when charging began");
             check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "charging did not add temporary knockback resistance");
@@ -688,32 +706,29 @@ public final class SelfTests {
             MinecraftForge.EVENT_BUS.post(event);
             check(Math.abs(event.getAmount() - 10.0f) < 0.001f, "charging should halve 20 damage to 10 immediately, got " + event.getAmount());
 
-            // Jump/knockback displacement must remain smooth: charging never stores or teleports to a player anchor.
+            // A real root, not just zero movement speed: jumping/creative flight, velocity and external displacement
+            // are all corrected back to the stored anchor while look rotation remains entirely client-owned.
             fake.moveTo(anchorX + 1.0, anchorY + 0.7, anchorZ - 0.4, 37.5f, 18.25f);
             fake.setDeltaMovement(0.4, 0.3, 0.2);
-            UnburnedSoulModifier.tickChargeLock(fake);
-            check(Math.abs(fake.getX() - (anchorX + 1.0)) < 1.0E-8 && Math.abs(fake.getY() - (anchorY + 0.7)) < 1.0E-8 && Math.abs(fake.getZ() - (anchorZ - 0.4)) < 1.0E-8, "charging still pulled the player back to an anchor");
-            check(Math.abs(fake.getDeltaMovement().y - 0.3) < 1.0E-8, "charging discarded jump/knockback velocity");
-            check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "charging changed the player's look rotation");
-            fake.moveTo(anchorX, anchorY, anchorZ, 0.0f, 0.0f);
-            fake.setDeltaMovement(Vec3.ZERO);
+            UnburnedSoulModifier.tickCharging(fake);
+            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getY() - anchorY) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "jumping/knockback displacement was not pulled back by the server root");
+            check(fake.getDeltaMovement().lengthSqr() < 1.0E-16, "the server root did not clear displacement velocity");
+            check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "the server root reset the player's look rotation");
 
             // 1.4 seconds: still charging and rooted, but no sigil or periodic pulse exists yet.
-            fake.tickCount = startTick + SoulFlameEffects.MIN_CHARGE_TICKS - 1;
-            modifier.onUsingTick(tool, entry, fake, 0);
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS - 1);
             check(!SoulSigilManager.hasCharge(fake.getUUID()), "sigil manager created a charge before 1.5 seconds");
             check(findChargeSigil(level, fake) == null, "visual sigil appeared before 1.5 seconds");
             check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root did not persist through the wait for sigil appearance");
 
-            // Exactly 1.5 seconds: the real Cataclysm sigil appears where the player is right now.
-            fake.tickCount = startTick + SoulFlameEffects.MIN_CHARGE_TICKS;
-            modifier.onUsingTick(tool, entry, fake, 0);
+            // Exactly 1.5 seconds: the real Cataclysm sigil appears at the anchored position.
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS);
             check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm flame sigil at 1.5 seconds");
             Flame_Strike_Entity sigil = findChargeSigil(level, fake);
             check(sigil != null && sigil.isSoul() && sigil.isWaiting(), "charge effect is not the real blue waiting Flame Strike sigil");
             check(sigil.getDuration() == 0 && sigil.getWaitTime() == Integer.MAX_VALUE, "charge sigil must stay in waiting state so only the custom pulse damages");
             check(Math.abs(sigil.getRadius() - minimumSigilRadius) < 0.01f, "1.5-second sigil has the wrong initial radius: " + sigil.getRadius());
-            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "charge sigil did not appear at the player's 1.5-second position");
+            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "charge sigil did not appear at the anchored position");
 
             long brandSeed = 0L;
             long noBrandSeed = 0L;
@@ -742,60 +757,65 @@ public final class SelfTests {
             check(outsideSigil.getHealth() == outsideBefore && outsideBlast.getHealth() == beyondBefore, "charge damage used the wrong stationary footprint");
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "a successful 15% brand roll did not add its first Blazing Brand stack");
             float afterFirstPulse = insideSigil.getHealth();
-            fake.tickCount += SoulSigilManager.DAMAGE_INTERVAL_TICKS - 1;
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS + SoulSigilManager.DAMAGE_INTERVAL_TICKS - 1);
             insideSigil.invulnerableTime = 0;
             SoulSigilManager.tickPlayer(fake);
             check(insideSigil.getHealth() == afterFirstPulse, "charge damage repeated before the 0.5-second interval elapsed");
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "brand changed on a tick without a damage pulse");
-            fake.tickCount += 1;
+            advanceHeldCharge(fake, sword, startTick, startTick + SoulFlameEffects.MIN_CHARGE_TICKS + SoulSigilManager.DAMAGE_INTERVAL_TICKS);
             insideSigil.invulnerableTime = 0;
             insideSigil.getRandom().setSeed(noBrandSeed);
             SoulSigilManager.tickPlayer(fake);
             check(Math.abs(insideSigil.getHealth() - (afterFirstPulse - 3.0f)) < 0.001f, "second 0.5-second pulse should deal exactly 3 damage, drop=" + (afterFirstPulse - insideSigil.getHealth()));
             check(CataclysmCompat.brandLevel(insideSigil) == 1, "a failed 15% brand roll still added a Blazing Brand stack");
 
-            // The sigil grows with elapsed charge but stays at its manifestation point after the player is displaced.
-            fake.tickCount += 20;
-            modifier.onUsingTick(tool, entry, fake, 0);
+            // Grow to 60 ticks (power 0.3), then try to jump 7 blocks away. The root must pull the player back,
+            // clear velocity, keep attributes and preserve look angles; the sigil remains at its fixed anchor.
+            advanceHeldCharge(fake, sword, startTick, startTick + 60);
             check(Math.abs(sigil.getRadius() - SoulFlameEffects.chargeSigilRadius(0.3f)) < 0.01f, "charge sigil radius does not scale with charge: " + sigil.getRadius());
             double displacedX = anchorX + 7.0;
             double displacedY = anchorY + 0.6;
             double displacedZ = anchorZ - 1.25;
             fake.moveTo(displacedX, displacedY, displacedZ, 37.5f, 18.25f);
             fake.setDeltaMovement(0.4, 0.3, 0.2);
-            modifier.onUsingTick(tool, entry, fake, 0);
-            check(Math.abs(fake.getX() - displacedX) < 1.0E-8 && Math.abs(fake.getY() - displacedY) < 1.0E-8 && Math.abs(fake.getZ() - displacedZ) < 1.0E-8, "charging pulled the displaced player back toward the sigil");
-            check(Math.abs(fake.getDeltaMovement().y - 0.3) < 1.0E-8, "charging discarded displacement velocity after the sigil appeared");
-            check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "charging reset the displaced player's look rotation");
-            check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8 && Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "root modifiers did not follow the displaced charging player");
-            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "sigil followed the player instead of staying anchored where it appeared");
+            UnburnedSoulModifier.tickCharging(fake);
+            check(Math.abs(fake.getX() - anchorX) < 1.0E-8 && Math.abs(fake.getY() - anchorY) < 1.0E-8 && Math.abs(fake.getZ() - anchorZ) < 1.0E-8, "server root did not reverse a seven-block jump/forced displacement");
+            check(fake.getDeltaMovement().lengthSqr() < 1.0E-16, "server root did not clear displacement velocity after the sigil appeared");
+            check(Math.abs(fake.getYRot() - 37.5f) < 0.001f && Math.abs(fake.getXRot() - 18.25f) < 0.001f, "server root changed the displaced player's look rotation");
+            check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8 && Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - Math.min(1.0, baseKnockback + UnburnedSoulModifier.CHARGE_KNOCKBACK_RESISTANCE)) < 1.0E-8, "root modifiers did not persist on the anchored player");
+            check(Math.abs(sigil.getX() - anchorX) < 0.001 && Math.abs(sigil.getY() - (anchorY + SoulSigilManager.SIGIL_Y_OFFSET)) < 0.001 && Math.abs(sigil.getZ() - anchorZ) < 0.001, "sigil moved instead of staying at the manifestation anchor");
 
-            // A pulse still lands around the old sigil position while the player is 7 blocks away.
+            // A pulse still lands around the fixed sigil footprint.
             float displacedPulseBefore = insideSigil.getHealth();
             insideSigil.invulnerableTime = 0;
             insideSigil.getRandom().setSeed(noBrandSeed);
             SoulSigilManager.tickPlayer(fake);
-            check(Math.abs(insideSigil.getHealth() - (displacedPulseBefore - 3.0f)) < 0.001f, "the stationary sigil stopped damaging its own footprint after the player moved");
-            check(CataclysmCompat.brandLevel(insideSigil) == 1, "displaced pulse changed brand without a successful roll");
+            check(Math.abs(insideSigil.getHealth() - (displacedPulseBefore - 3.0f)) < 0.001f, "the stationary sigil stopped damaging its own footprint while the player was rooted");
+            check(CataclysmCompat.brandLevel(insideSigil) == 1, "rooted pulse changed brand without a successful roll");
 
             float blastBefore = outsideSigil.getHealth();
             float beyondBlastBefore = outsideBlast.getHealth();
             float fakeBefore = fake.getHealth();
-            boolean stopped = modifier.onStoppedUsing(tool, entry, fake, 0);
-            ModifierUtil.finishUsingItem(tool);
-            fake.stopUsingItem();
-            check(stopped && !UnburnedSoulModifier.isCharging(fake), "charging state was not cleared on release");
-            check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "releasing did not restore the player's movement speed");
-            check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - baseKnockback) < 1.0E-8, "releasing did not restore the player's knockback resistance");
+            // The client sent no RELEASE_USE_ITEM. Stop heartbeats and let the server detect release by timeout.
+            for (int t = startTick + 61; t <= startTick + 60 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+                fake.tickCount = t;
+                UnburnedSoulModifier.tickCharging(fake);
+                check(UnburnedSoulModifier.isCharging(fake), "release arrived before the full hold timeout at tick " + t);
+            }
+            fake.tickCount = startTick + 60 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+            UnburnedSoulModifier.tickCharging(fake);
+            check(!UnburnedSoulModifier.isCharging(fake), "server-detected release did not clear the charging state");
+            check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "server-detected release did not restore the player's movement speed");
+            check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - baseKnockback) < 1.0E-8, "server-detected release did not restore the player's knockback resistance");
             check(fake.getCooldowns().isOnCooldown(sword.getItem()), "charging did not apply the 200-tick cooldown");
             check(Math.abs(fake.getCooldowns().getCooldownPercent(sword.getItem(), 0.0f) - 1.0f) < 0.001f, "cooldown is not a full 10 seconds");
-            check(!SoulSigilManager.hasCharge(fake.getUUID()) && sigil.isRemoved(), "releasing did not remove the charge sigil before the explosion");
+            check(!SoulSigilManager.hasCharge(fake.getUUID()) && sigil.isRemoved(), "release did not remove the charge sigil before the explosion");
             check(outsideSigil.getHealth() < blastBefore, "release explosion was not centered on the fixed sigil or did not reach 1.5x its radius");
             check(outsideBlast.getHealth() == beyondBlastBefore, "release explosion reached beyond 1.5x the sigil radius");
             check(fake.getHealth() == fakeBefore, "native release explosion damaged its player source");
             check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "empowered critical window not started");
             float power = fake.getPersistentData().getFloat(UnburnedSoulModifier.EMPOWERED_POWER);
-            check(Math.abs(power - 0.3f) < 0.001f, "60 ticks should store power 0.3, got " + power);
+            check(Math.abs(power - 0.3f) < 0.001f, "60 observed hold ticks should store power 0.3, got " + power);
 
             fake.moveTo(anchorX, anchorY, anchorZ, 0.0f, 0.0f);
             fake.setDeltaMovement(Vec3.ZERO);
@@ -880,11 +900,26 @@ public final class SelfTests {
             fake.getPersistentData().remove(UnburnedSoulModifier.EMPOWERED_UNTIL);
             fake.getPersistentData().remove(UnburnedSoulModifier.EMPOWERED_POWER);
             InteractionResult shortUse = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
-            check(shortUse.consumesAction(), "short-charge cooldown test could not start charging");
-            tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - (SoulFlameEffects.MIN_CHARGE_TICKS - 1));
-            modifier.onStoppedUsing(tool, entry, fake, 0);
-            fake.stopUsingItem();
-            check(fake.getCooldowns().isOnCooldown(sword.getItem()), "even a cancelled short charge must apply the 10-second cooldown");
+            check(shortUse.consumesAction() && UnburnedSoulModifier.isCharging(fake), "short-charge cooldown test could not start charging");
+            int shortStart = fake.tickCount;
+            for (int t = shortStart + 1; t <= shortStart + 25; t++) {
+                fake.tickCount = t;
+                if ((t - shortStart) % UnburnedSoulModifier.HOLD_REQUEST_INTERVAL_TICKS == 0) {
+                    InteractionResult refresh = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+                    check(refresh.consumesAction() && UnburnedSoulModifier.isCharging(fake), "short-charge heartbeat restarted the charge");
+                }
+                UnburnedSoulModifier.tickCharging(fake);
+            }
+            check(UnburnedSoulModifier.isCharging(fake) && !SoulSigilManager.hasCharge(fake.getUUID()), "a 25-tick hold left the wrong charge state");
+            for (int t = shortStart + 26; t <= shortStart + 25 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS; t++) {
+                fake.tickCount = t;
+                UnburnedSoulModifier.tickCharging(fake);
+                check(UnburnedSoulModifier.isCharging(fake), "short charge ended before its hold timeout at tick " + t);
+            }
+            fake.tickCount = shortStart + 25 + UnburnedSoulModifier.HOLD_TIMEOUT_TICKS + 1;
+            UnburnedSoulModifier.tickCharging(fake);
+            check(!UnburnedSoulModifier.isCharging(fake), "short charge was not cleared by the hold timeout");
+            check(fake.getCooldowns().isOnCooldown(sword.getItem()), "even a short released charge must apply the 10-second cooldown");
             check(!SoulSigilManager.hasCharge(fake.getUUID()), "a charge below 1.5 seconds left a sigil behind");
             check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) == 0L, "short charge below 1.5s must not trigger the explosion or empowerment");
             check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "short charge cleanup did not restore movement speed");
@@ -892,7 +927,7 @@ public final class SelfTests {
         } finally {
             SoulSigilManager.clearAll();
             SoulFlameEffects.clearDelayedFireballTracking();
-            UnburnedSoulModifier.clearChargeLock(fake);
+            UnburnedSoulModifier.clearChargeState(fake);
             if (fireball != null) fireball.discard();
             if (persistedFireball != null) persistedFireball.discard();
             if (lostTarget != null) lostTarget.discard();

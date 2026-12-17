@@ -9,6 +9,7 @@ import com.tinkerscataclysm.modifiers.MoltenFlameModifier;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -107,22 +108,32 @@ public final class CombatEvents {
     }
 
     @SubscribeEvent
+    public static void onPlayerLoggedIn(PlayerEvent.PlayerLoggedInEvent event) {
+        // A server stopped while a 0.2.7/0.2.8 charge was active leaves Tinkers markers in the saved held stack.
+        UnburnedSoulModifier.sanitizePlayerTools(event.getPlayer());
+    }
+
+    @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ManiaManager.deactivate(event.getPlayer());
         LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
-        UnburnedSoulModifier.clearChargeLock(event.getPlayer());
+        UnburnedSoulModifier.clearChargeState(event.getPlayer());
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
-        UnburnedSoulModifier.clearChargeLock(event.getPlayer());
+        UnburnedSoulModifier.clearChargeState(event.getPlayer());
     }
 
     @SubscribeEvent
     public static void onServerStopping(ServerStoppingEvent event) {
+        for (ServerPlayer player : event.getServer().getPlayerList().getPlayers()) {
+            UnburnedSoulModifier.finishCharge(player, false);
+            UnburnedSoulModifier.sanitizePlayerTools(player);
+        }
         LavaWalkerManager.clearAll();
         SoulSigilManager.clearAll();
         SoulFlameEffects.clearDelayedFireballTracking();
@@ -134,7 +145,7 @@ public final class CombatEvents {
             ManiaManager.discard(player);
             LavaWalkerManager.discard(player);
             SoulSigilManager.clearCharge(player.getUUID());
-            UnburnedSoulModifier.clearChargeLock(player);
+            UnburnedSoulModifier.clearChargeState(player);
             CompoundTag data = player.getPersistentData();
             data.remove(MOLTEN_FLAME_UNTIL);
             data.remove(MOLTEN_FLAME_DURATION);

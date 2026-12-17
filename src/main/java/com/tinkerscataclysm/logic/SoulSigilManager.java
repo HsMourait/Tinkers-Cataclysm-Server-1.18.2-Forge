@@ -126,6 +126,9 @@ public final class SoulSigilManager {
             clearCharge(player.getUUID());
             return;
         }
+        // Do not deal a ghost pulse after the last observed right-click heartbeat; the root timeout is longer so
+        // a few ticks of network jitter cannot free the player or discard the charge.
+        if (!UnburnedSoulModifier.areEffectsConfirmed(serverPlayer)) return;
         if (active.entity.isRemoved()) {
             clearCharge(player.getUUID());
             return;

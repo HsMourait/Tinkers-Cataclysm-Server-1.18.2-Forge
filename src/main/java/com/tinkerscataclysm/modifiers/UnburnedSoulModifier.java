@@ -5,17 +5,18 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.protocol.game.ClientboundPlayerPositionPacket;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.UseAnim;
+import net.minecraft.world.phys.Vec3;
 import slimeknights.tconstruct.common.TinkerTags;
 import slimeknights.tconstruct.library.modifiers.ModifierEntry;
 import slimeknights.tconstruct.library.modifiers.TinkerHooks;
@@ -29,94 +30,127 @@ import slimeknights.tconstruct.library.tools.nbt.IToolStackView;
 import slimeknights.tconstruct.library.tools.nbt.ModDataNBT;
 import slimeknights.tconstruct.library.tools.nbt.ToolStack;
 
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 /**
- * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). Root and damage reduction start
- * immediately, but the stationary sigil is not shown and release does nothing until 1.5 seconds have elapsed. Releasing
- * after that resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers critical hits.
+ * 未焚之魂: hold right-click to charge (unlimited duration; effects cap at 10 seconds). Root and damage reduction
+ * start immediately, but the stationary sigil is not shown and release does nothing until 1.5 seconds have elapsed.
+ * Releasing after that resolves the scalable soul-flame area hit with a real Cataclysm soul sigil and empowers
+ * critical hits.
+ *
+ * <p>The mod is deliberately server-only. Without its classes, a Tinkers client cannot report a positive use
+ * duration, so vanilla's predicted use state begins and is discarded on the very next client tick. The client
+ * therefore never sends RELEASE_USE_ITEM and the server-side Tinkers active marker is left behind forever.
+ * Charging is consequently driven only by the server and kept alive by the repeated ServerboundUseItem packets
+ * vanilla sends while right-click is held. No client code, item-use hook, active-modifier marker or custom
+ * networking channel is required.</p>
  */
 public class UnburnedSoulModifier extends CataclysmDerivedModifier implements GeneralInteractionModifierHook, MeleeHitModifierHook {
-    private static final ResourceLocation CHARGING = TinkersCataclysm.id("unburned_soul_charging");
-    private static final ResourceLocation CHARGE_START = TinkersCataclysm.id("unburned_soul_start");
+    public static final int COOLDOWN_TICKS = 200;
+    /** Vanilla client retries startUseItem every five ticks while right-click is held and it is not locally using. */
+    public static final int HOLD_REQUEST_INTERVAL_TICKS = 5;
+    /** More than one missed request (plus jitter) means the button is no longer held. */
+    public static final int HOLD_TIMEOUT_TICKS = 10;
+    /** Effect ticks are only trusted just past the last observed request; the root stays until the full timeout. */
+    private static final int EFFECT_CONFIRM_SLACK_TICKS = 2;
     public static final String EMPOWERED_UNTIL = "tinkers_cataclysm:unburned_soul_until";
     public static final String EMPOWERED_POWER = "tinkers_cataclysm:unburned_soul_power";
-    public static final int COOLDOWN_TICKS = 200;
+    private static final ResourceLocation LEGACY_CHARGING = TinkersCataclysm.id("unburned_soul_charging");
+    private static final ResourceLocation LEGACY_CHARGE_START = TinkersCataclysm.id("unburned_soul_start");
+    private static final String LEGACY_ROOT_ACTIVE = "tinkers_cataclysm:unburned_soul_root_active";
     private static final UUID ROOT_SPEED_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000001");
     private static final String ROOT_SPEED_NAME = "tinkers_cataclysm.unburned_soul.root";
     private static final UUID ROOT_KNOCKBACK_UUID = UUID.fromString("9a6f0f3c-3a2c-4a15-8d24-7e77a2000002");
     private static final String ROOT_KNOCKBACK_NAME = "tinkers_cataclysm.unburned_soul.knockback_resistance";
     public static final double CHARGE_KNOCKBACK_RESISTANCE = 0.5;
-    private static final String ROOT_ACTIVE = "tinkers_cataclysm:unburned_soul_root_active";
+    private static final EnumSet<ClientboundPlayerPositionPacket.RelativeArgument> KEEP_CLIENT_ROTATION =
+            EnumSet.of(ClientboundPlayerPositionPacket.RelativeArgument.Y_ROT, ClientboundPlayerPositionPacket.RelativeArgument.X_ROT);
+    private static final Map<UUID, ActiveCharge> ACTIVE_CHARGES = new HashMap<>();
+
+    private static final class ActiveCharge {
+        final InteractionHand hand;
+        final Item toolItem;
+        final int startTick;
+        final double anchorX;
+        final double anchorY;
+        final double anchorZ;
+        int lastRequestTick;
+
+        ActiveCharge(InteractionHand hand, Item toolItem, int startTick, double anchorX, double anchorY, double anchorZ) {
+            this.hand = hand;
+            this.toolItem = toolItem;
+            this.startTick = startTick;
+            this.anchorX = anchorX;
+            this.anchorY = anchorY;
+            this.anchorZ = anchorZ;
+            this.lastRequestTick = startTick;
+        }
+    }
 
     @Override
     public InteractionResult onToolUse(IToolStackView tool, ModifierEntry modifier, Player player, InteractionHand hand, InteractionSource source) {
         if (source != InteractionSource.RIGHT_CLICK) return InteractionResult.PASS;
-        // This is a server-only mod. If its jar is accidentally loaded on a physical client (for example in a
-        // singleplayer instance), the client-side copy must behave like the display stub and never start a local
-        // charge or touch the shared server state used by the integrated server.
-        if (!(player instanceof ServerPlayer)) return InteractionResult.PASS;
-        if (player.getCooldowns().isOnCooldown(player.getItemInHand(hand).getItem())) return InteractionResult.PASS;
-        ModDataNBT data = tool.getPersistentData();
-        // While right click is held the client may resend its use request before it has received the using-item
-        // state (for example on a high latency connection). Restarting an already active charge would move
-        // CHARGE_START forward, so the eventual release could look like an early cancel even after a long hold.
-        // Repeated use requests are therefore no-ops and the original start tick is kept.
-        if (data.getBoolean(CHARGING) && player.isUsingItem()) return InteractionResult.CONSUME;
-        data.putBoolean(CHARGING, true);
-        data.putInt(CHARGE_START, player.tickCount);
-        if (player instanceof ServerPlayer serverPlayer) {
-            beginChargeLock(serverPlayer);
+        // This is a server-only mod. A copy accidentally installed on a physical client must never start a local charge.
+        if (!(player instanceof ServerPlayer serverPlayer)) return InteractionResult.PASS;
+        UUID playerId = serverPlayer.getUUID();
+        ItemStack held = serverPlayer.getItemInHand(hand);
+        ActiveCharge active = ACTIVE_CHARGES.get(playerId);
+        if (active != null) {
+            // Holding right-click makes the vanilla client retry its use request every five ticks. Each retry is only
+            // a heartbeat: it must never move the anchor, restart the clock or re-apply the root.
+            if (active.hand == hand && active.toolItem == held.getItem() && hasUnburnedSoul(held)) {
+                active.lastRequestTick = Math.max(active.lastRequestTick, serverPlayer.tickCount);
+                return InteractionResult.CONSUME;
+            }
+            return InteractionResult.PASS;
         }
-        ModifierUtil.startUsingItem(tool, modifier.getId(), player, hand);
+        if (serverPlayer.getCooldowns().isOnCooldown(held.getItem())) return InteractionResult.PASS;
+        if (serverPlayer.isUsingItem() || !isValidChargeHold(serverPlayer, hand)) return InteractionResult.PASS;
+        clearLegacyChargeState(tool);
+        ACTIVE_CHARGES.put(playerId, new ActiveCharge(hand, held.getItem(), serverPlayer.tickCount,
+                serverPlayer.getX(), serverPlayer.getY(), serverPlayer.getZ()));
+        beginChargeLock(serverPlayer);
         return InteractionResult.CONSUME;
     }
 
-    @Override
-    public int getUseDuration(IToolStackView tool, ModifierEntry modifier) {
-        // Integer.MAX_VALUE is a practical infinity (~3.4 years); combat scaling is capped separately at 200 ticks.
-        return tool.getPersistentData().getBoolean(CHARGING) ? Integer.MAX_VALUE : 0;
+    /** True only for a live player still holding an Unburned Soul tool in the hand that started the charge. */
+    private static boolean isValidChargeHold(ServerPlayer player, InteractionHand hand) {
+        if (player.isDeadOrDying() || player.isSpectator() || player.isPassenger() || player.isFallFlying() || player.isSleeping()) {
+            return false;
+        }
+        ItemStack stack = player.getItemInHand(hand);
+        if (stack.isEmpty() || !stack.is(TinkerTags.Items.MODIFIABLE)) return false;
+        return hasUnburnedSoul(stack);
     }
 
-    @Override
-    public UseAnim getUseAction(IToolStackView tool, ModifierEntry modifier) {
-        return tool.getPersistentData().getBoolean(CHARGING) ? UseAnim.BLOCK : UseAnim.NONE;
+    private static boolean hasUnburnedSoul(ItemStack stack) {
+        return !stack.isEmpty() && stack.is(TinkerTags.Items.MODIFIABLE)
+                && ToolStack.from(stack).getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) > 0;
     }
 
-    @Override
-    public void onUsingTick(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int timeLeft) {
-        if (entity instanceof ServerPlayer player) tickCharging(player);
-    }
-
-    @Override
-    public boolean onStoppedUsing(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int timeLeft) {
-        finishCharge(tool, entity);
-        return true;
-    }
-
-    @Override
-    public boolean onFinishUsing(IToolStackView tool, ModifierEntry modifier, LivingEntity entity) {
-        finishCharge(tool, entity);
-        return true;
-    }
-
-    private static void finishCharge(IToolStackView tool, LivingEntity entity) {
+    /** Removes the old Tinkers active marker and 0.2.7/0.2.8 flags; the new state lives only in ACTIVE_CHARGES. */
+    private static void clearLegacyChargeState(IToolStackView tool) {
         ModDataNBT data = tool.getPersistentData();
-        boolean wasCharging = data.getBoolean(CHARGING);
-        int startTick = data.getInt(CHARGE_START);
-        data.remove(CHARGING);
-        data.remove(CHARGE_START);
-        if (!wasCharging) return;
-        // Only the logical server may consume the sigil anchor or release effects. Clearing the local flags above is
-        // harmless on the client; the shared static manager maps must never be mutated by a client-side copy.
-        if (!(entity instanceof ServerPlayer player)) return;
-        SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(player.getUUID());
-        player.getCooldowns().addCooldown(tool.getItem(), COOLDOWN_TICKS);
-        clearChargeLock(player);
+        data.remove(LEGACY_CHARGING);
+        data.remove(LEGACY_CHARGE_START);
+        ModifierEntry active = ModifierUtil.getActiveModifier(tool);
+        if (active != null && active.matches(Modifiers.UNBURNED_SOUL_ID)) ModifierUtil.finishUsingItem(tool);
+    }
 
-        int elapsed = Math.max(0, player.tickCount - startTick);
-        if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
-        SoulFlameEffects.releaseSoulFlame(player, SoulFlameEffects.chargeRatio(elapsed), anchor);
+    /** Cleans lingering 0.2.8 charge data from a player's inventory on login and before a server stop saves it. */
+    public static void sanitizePlayerTools(Player player) {
+        if (player.level.isClientSide) return;
+        for (ItemStack stack : player.getInventory().items) sanitizeToolStack(stack);
+        sanitizeToolStack(player.getMainHandItem());
+        sanitizeToolStack(player.getOffhandItem());
+    }
+
+    private static void sanitizeToolStack(ItemStack stack) {
+        if (stack.isEmpty() || !stack.is(TinkerTags.Items.MODIFIABLE)) return;
+        clearLegacyChargeState(ToolStack.from(stack));
     }
 
     @Override
@@ -134,87 +168,129 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         SoulFlameEffects.enhancedCritical(player, context.getTarget(), data.getFloat(EMPOWERED_POWER));
     }
 
-    /** Applies synchronized zero movement-speed and temporary knockback-resistance modifiers while charging. */
+    /** Applies zero movement speed and temporary knockback resistance while the server-owned charge is active. */
     private static void beginChargeLock(ServerPlayer player) {
-        CompoundTag data = player.getPersistentData();
-        data.putBoolean(ROOT_ACTIVE, true);
+        player.getPersistentData().remove(LEGACY_ROOT_ACTIVE);
         AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
-        if (speed != null) {
-            speed.removeModifier(ROOT_SPEED_UUID);
+        if (speed != null && speed.getModifier(ROOT_SPEED_UUID) == null) {
             speed.addTransientModifier(new AttributeModifier(ROOT_SPEED_UUID, ROOT_SPEED_NAME, -1.0, AttributeModifier.Operation.MULTIPLY_TOTAL));
         }
         AttributeInstance knockback = player.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
-        if (knockback != null) {
-            knockback.removeModifier(ROOT_KNOCKBACK_UUID);
+        if (knockback != null && knockback.getModifier(ROOT_KNOCKBACK_UUID) == null) {
             knockback.addTransientModifier(new AttributeModifier(ROOT_KNOCKBACK_UUID, ROOT_KNOCKBACK_NAME, CHARGE_KNOCKBACK_RESISTANCE, AttributeModifier.Operation.ADDITION));
         }
+        player.setDeltaMovement(Vec3.ZERO);
+        player.hurtMarked = true;
+        player.fallDistance = 0.0f;
     }
 
     /** Removes both temporary attribute modifiers. Safe to call repeatedly, including on death/logout/dimension change. */
     public static void clearChargeLock(Player player) {
-        CompoundTag data = player.getPersistentData();
         if (player instanceof ServerPlayer) {
             AttributeInstance speed = player.getAttribute(Attributes.MOVEMENT_SPEED);
             if (speed != null) speed.removeModifier(ROOT_SPEED_UUID);
             AttributeInstance knockback = player.getAttribute(Attributes.KNOCKBACK_RESISTANCE);
             if (knockback != null) knockback.removeModifier(ROOT_KNOCKBACK_UUID);
         }
-        data.remove(ROOT_ACTIVE);
+        player.getPersistentData().remove(LEGACY_ROOT_ACTIVE);
     }
 
     /**
-     * Called from onUsingTick and every server player tick. This only keeps the two transient attribute modifiers in
-     * sync. It never resets velocity or position: jumping, being knocked back and moving with an external effect remain
-     * completely client-predicted and smooth. The persistent movement-speed goal is zero; temporary knockback resistance
-     * takes the edge off forced pushes without binding the player to a spot.
-     */
-    public static void tickChargeLock(Player player) {
-        if (!(player instanceof ServerPlayer serverPlayer)) return;
-        CompoundTag data = serverPlayer.getPersistentData();
-        if (!isCharging(serverPlayer)) {
-            if (data.getBoolean(ROOT_ACTIVE)) clearChargeLock(serverPlayer);
-            return;
-        }
-        if (!data.getBoolean(ROOT_ACTIVE)) beginChargeLock(serverPlayer);
-    }
-
-    /**
-     * True while the player is actively using a modifiable melee weapon whose charging modifier is Unburned Soul.
-     * Tinkers normally exposes the active modifier ID from tool NBT, but that marker can be cleared while vanilla
-     * still reports the item as in use (for example when another system replaces the held stack without our NBT).
-     * In that case fall back to the tool's effective modifier list and our own CHARGING flag, which stays authoritative.
-     */
-    public static boolean isCharging(Player player) {
-        if (!player.isUsingItem()) return false;
-        ItemStack stack = player.getUseItem();
-        if (!stack.is(TinkerTags.Items.MODIFIABLE)) return false;
-        ToolStack tool = ToolStack.from(stack);
-        if (!tool.getPersistentData().getBoolean(CHARGING)) return false;
-        ModifierEntry active = ModifierUtil.getActiveModifier(tool);
-        if (active != null) return active.matches(Modifiers.UNBURNED_SOUL_ID);
-        return tool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) > 0;
-    }
-
-    /**
-     * Server-tick progression for an active charge. This is intentionally independent of Tinkers' active-modifier
-     * marker: the player's using-item state, our CHARGING flag and the tool's effective Unburned Soul entry are
-     * enough to keep the root and grow the sigil. Also called from onUsingTick, so both delivery paths agree.
+     * Server-tick driver for the charge. Walking input is already suppressed by zero MOVEMENT_SPEED, but jumping,
+     * creative flight, current and knockback bypass an attribute-only root. The server therefore also keeps the
+     * player's position anchored (preserving the client's rotation) and clears motion for as long as the charge is
+     * alive. The sigil itself stays fixed at the position where it first appeared and is never moved by a correction.
      */
     public static void tickCharging(Player player) {
         if (!(player instanceof ServerPlayer serverPlayer)) return;
-        tickChargeLock(serverPlayer);
-        if (!isCharging(serverPlayer)) return;
-        ToolStack tool = ToolStack.from(serverPlayer.getUseItem());
-        int elapsed = Math.max(0, serverPlayer.tickCount - tool.getPersistentData().getInt(CHARGE_START));
+        UUID playerId = serverPlayer.getUUID();
+        ActiveCharge charge = ACTIVE_CHARGES.get(playerId);
+        if (charge == null) {
+            if (serverPlayer.getPersistentData().getBoolean(LEGACY_ROOT_ACTIVE)) clearChargeLock(serverPlayer);
+            return;
+        }
+        if (!isValidChargeHold(serverPlayer, charge.hand)) {
+            finishCharge(serverPlayer, false);
+            return;
+        }
+        if (serverPlayer.tickCount - charge.lastRequestTick > HOLD_TIMEOUT_TICKS) {
+            // No hold heartbeat arrived for more than one complete polling interval: the button was released.
+            finishCharge(serverPlayer, true);
+            return;
+        }
+        beginChargeLock(serverPlayer);
+        enforceAnchor(serverPlayer, charge);
+        if (!areEffectsConfirmed(serverPlayer)) return;
+        int elapsed = Math.max(0, serverPlayer.tickCount - charge.startTick);
         if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
         SoulFlameEffects.updateChargeSigil(serverPlayer, SoulFlameEffects.chargeRatio(elapsed), elapsed);
+    }
+
+    private static void enforceAnchor(ServerPlayer player, ActiveCharge charge) {
+        player.setDeltaMovement(Vec3.ZERO);
+        player.hurtMarked = true;
+        player.fallDistance = 0.0f;
+        double dx = player.getX() - charge.anchorX;
+        double dy = player.getY() - charge.anchorY;
+        double dz = player.getZ() - charge.anchorZ;
+        if (dx * dx + dy * dy + dz * dz > 1.0E-8) {
+            if (player.connection != null) {
+                // Relative rotation arguments keep the client's current look angles instead of snapping the camera.
+                player.connection.teleport(charge.anchorX, charge.anchorY, charge.anchorZ,
+                        player.getYRot(), player.getXRot(), KEEP_CLIENT_ROTATION);
+            }
+            // FakePlayer's dummy connection ignores teleport; moving the server entity also covers that handler.
+            player.moveTo(charge.anchorX, charge.anchorY, charge.anchorZ, player.getYRot(), player.getXRot());
+            player.setDeltaMovement(Vec3.ZERO);
+        }
+    }
+
+    /**
+     * True while the held-charge heartbeat is fresh enough to trust combat effects. Root remains active until the
+     * longer hold timeout, so transient network jitter cannot free a still-held player nor leave extra pulse damage.
+     */
+    public static boolean areEffectsConfirmed(Player player) {
+        ActiveCharge charge = ACTIVE_CHARGES.get(player.getUUID());
+        return charge != null && player.tickCount <= charge.lastRequestTick + EFFECT_CONFIRM_SLACK_TICKS;
+    }
+
+    public static boolean isCharging(Player player) {
+        return player != null && ACTIVE_CHARGES.containsKey(player.getUUID());
+    }
+
+    /** Ends a charge without releasing its explosion. Used for hotbar changes, death, logout and dimension changes. */
+    public static void clearChargeState(Player player) {
+        ACTIVE_CHARGES.remove(player.getUUID());
+        clearChargeLock(player);
+    }
+
+    /** Normal release detected by the hold-request timeout: apply cooldown and, after 1.5s, resolve the sigil blast. */
+    public static void finishCharge(ServerPlayer player, boolean released) {
+        ActiveCharge charge = ACTIVE_CHARGES.remove(player.getUUID());
+        if (charge == null) return;
+        clearChargeLock(player);
+        player.setDeltaMovement(Vec3.ZERO);
+        player.hurtMarked = true;
+        if (released) {
+            int elapsed = Math.max(0, charge.lastRequestTick - charge.startTick);
+            SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(player.getUUID());
+            player.getCooldowns().addCooldown(charge.toolItem, COOLDOWN_TICKS);
+            if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
+            float ratio = SoulFlameEffects.chargeRatio(elapsed);
+            if (anchor == null) {
+                anchor = new SoulSigilManager.SigilAnchor(charge.anchorX, charge.anchorY, charge.anchorZ,
+                        SoulFlameEffects.chargeSigilRadius(ratio));
+            }
+            SoulFlameEffects.releaseSoulFlame(player, ratio, anchor);
+        } else {
+            SoulSigilManager.clearCharge(player.getUUID());
+            player.getCooldowns().addCooldown(charge.toolItem, COOLDOWN_TICKS);
+        }
     }
 
     @Override
     protected void registerHooks(ModifierHookMap.Builder hookBuilder) {
         super.registerHooks(hookBuilder);
-        // CHARGEABLE_INTERACT starts the charge. GENERAL_INTERACT is the fallback Tinkers uses for release,
-        // duration and animation pointers when the active-modifier marker is unavailable; both reach the same code.
-        hookBuilder.addHook(this, TinkerHooks.CHARGEABLE_INTERACT, TinkerHooks.GENERAL_INTERACT, TinkerHooks.MELEE_HIT);
+        hookBuilder.addHook(this, TinkerHooks.CHARGEABLE_INTERACT, TinkerHooks.MELEE_HIT);
     }
 }
