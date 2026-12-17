@@ -10,7 +10,7 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
-import L_Ender.cataclysm.entity.projectile.Ignis_Abyss_Fireball_Entity;
+import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -482,9 +482,9 @@ public final class SelfTests {
                 entity -> entity.getTags().contains(SoulSigilManager.SIGIL_TAG)).stream().findFirst().orElse(null);
     }
 
-    private static Ignis_Abyss_Fireball_Entity findAbyssFireball(ServerLevel level, FakePlayer fake) {
-        return level.getEntitiesOfClass(Ignis_Abyss_Fireball_Entity.class, fake.getBoundingBox().inflate(12.0),
-                entity -> entity.getOwner() == fake).stream().findFirst().orElse(null);
+    private static Ignis_Fireball_Entity findSoulFireball(ServerLevel level, FakePlayer fake) {
+        return level.getEntitiesOfClass(Ignis_Fireball_Entity.class, fake.getBoundingBox().inflate(12.0),
+                entity -> entity.getOwner() == fake && entity.isSoul()).stream().findFirst().orElse(null);
     }
 
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
@@ -523,7 +523,7 @@ public final class SelfTests {
         Zombie outsideSigil = spawnTarget(level, spawn.getX() + 2.8, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         Zombie outsideBlast = spawnTarget(level, spawn.getX() + 3.5, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         Zombie critTarget = null;
-        Ignis_Abyss_Fireball_Entity fireball = null;
+        Ignis_Fireball_Entity fireball = null;
         try {
             InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(use.consumesAction(), "right-click charge did not start");
@@ -649,14 +649,32 @@ public final class SelfTests {
             float critBefore = critTarget.getHealth();
             ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
             modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
-            fireball = findAbyssFireball(level, fake);
-            check(fireball != null, "empowered critical did not summon Cataclysm's purple abyss fireball");
-            check(Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001, "abyss fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
-            check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "abyss fireball did not spawn above the player");
-            check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0 && fireball.getDeltaMovement().y < 0.0, "summoned abyss fireball was not armed to slam down toward the target");
+            fireball = findSoulFireball(level, fake);
+            check(fireball != null, "empowered critical did not summon Cataclysm's blue soul Ignis fireball");
+            check(fireball.isSoul(), "summoned Ignis fireball is not using the blue soul texture variant");
+            check(Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001, "soul fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
+            check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "soul fireball did not spawn above the player");
+            check(!fireball.getFired() && fireball.getDeltaMovement().lengthSqr() < 1.0E-10, "soul fireball was armed or moving immediately instead of holding for 0.5 seconds");
+            check(SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS == 10, "fireball launch delay must be 0.5 seconds (10 ticks)");
+            for (int i = 1; i < SoulFlameEffects.FIREBALL_LAUNCH_DELAY_TICKS; i++) {
+                // Mirror ServerLevel.tickNonPassenger: tickCount is incremented before Entity.tick.
+                fireball.tickCount++;
+                fireball.tick();
+                SoulFlameEffects.tickDelayedFireballs(level);
+                check(fireball.isAlive() && !fireball.getFired(), "soul fireball launched before 0.5 seconds at tick " + i);
+                check(fireball.getDeltaMovement().lengthSqr() < 1.0E-10, "soul fireball drifted during its launch delay at tick " + i);
+                check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "soul fireball moved away from its overhead hold position at tick " + i);
+            }
+            check(critTarget.getHealth() == critBefore, "target was hit while the soul fireball was still suspended");
+            fireball.tickCount++;
+            fireball.tick();
+            SoulFlameEffects.tickDelayedFireballs(level);
+            check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0 && fireball.getDeltaMovement().y < 0.0, "soul fireball did not launch toward the target after 10 ticks");
+            Vec3 launchAim = new Vec3(critTarget.getX() - fireball.getX(), critTarget.getY() + critTarget.getBbHeight() * 0.5 - fireball.getY(), critTarget.getZ() - fireball.getZ()).normalize();
+            check(fireball.getDeltaMovement().normalize().dot(launchAim) > 0.999, "soul fireball launched in the wrong direction");
             for (int i = 0; i < 40 && !fireball.isRemoved(); i++) fireball.tick();
-            check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native abyss fireball did not smash into and damage the critical target");
-            check(fireball.isRemoved(), "native abyss fireball did not resolve its hit");
+            check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native blue soul fireball did not hit and damage the critical target");
+            check(fireball.isRemoved(), "native blue soul fireball did not resolve its hit");
 
             InteractionResult blocked = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(!blocked.consumesAction() && !UnburnedSoulModifier.isCharging(fake), "player could start another charge during the 10-second cooldown");
@@ -675,6 +693,7 @@ public final class SelfTests {
             check(Math.abs(fake.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE) - baseKnockback) < 1.0E-8, "short charge cleanup did not restore knockback resistance");
         } finally {
             SoulSigilManager.clearAll();
+            SoulFlameEffects.clearDelayedFireballs();
             UnburnedSoulModifier.clearChargeLock(fake);
             if (fireball != null) fireball.discard();
             if (critTarget != null) critTarget.discard();

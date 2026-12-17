@@ -3,10 +3,12 @@ package com.tinkerscataclysm.events;
 import com.tinkerscataclysm.TinkersCataclysm;
 import com.tinkerscataclysm.logic.ManiaManager;
 import com.tinkerscataclysm.logic.LavaWalkerManager;
+import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.modifiers.MoltenFlameModifier;
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -90,6 +92,13 @@ public final class CombatEvents {
     }
 
     @SubscribeEvent
+    public static void onWorldTick(TickEvent.WorldTickEvent event) {
+        if (event.phase == TickEvent.Phase.END && event.world instanceof ServerLevel level) {
+            SoulFlameEffects.tickDelayedFireballs(level);
+        }
+    }
+
+    @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ManiaManager.deactivate(event.getPlayer());
         LavaWalkerManager.discard(event.getPlayer());
@@ -108,6 +117,7 @@ public final class CombatEvents {
     public static void onServerStopping(ServerStoppingEvent event) {
         LavaWalkerManager.clearAll();
         SoulSigilManager.clearAll();
+        SoulFlameEffects.clearDelayedFireballs();
     }
 
     @SubscribeEvent

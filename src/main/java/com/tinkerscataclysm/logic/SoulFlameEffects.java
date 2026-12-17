@@ -1,7 +1,7 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
-import L_Ender.cataclysm.entity.projectile.Ignis_Abyss_Fireball_Entity;
+import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
 import L_Ender.cataclysm.init.ModParticle;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.nbt.CompoundTag;
@@ -13,6 +13,10 @@ import net.minecraft.world.level.Explosion;
 import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
+import java.util.HashMap;
+import java.util.Iterator;
+import java.util.Map;
+import java.util.UUID;
 
 /** Charge scaling and the native combat effects used by 未焚之魂. */
 public final class SoulFlameEffects {
@@ -27,9 +31,13 @@ public final class SoulFlameEffects {
     public static final float FIREBALL_MIN_SPEED = 0.9f;
     public static final float FIREBALL_MAX_SPEED = 1.5f;
     public static final float FIREBALL_ABOVE_HEAD = 2.0f;
+    public static final int FIREBALL_LAUNCH_DELAY_TICKS = 10;
     private static final float MIN_POWER = MIN_CHARGE_TICKS / (float)MAX_CHARGE_TICKS;
+    private static final Map<UUID, DelayedFireball> DELAYED_FIREBALLS = new HashMap<>();
 
     private SoulFlameEffects() {}
+
+    private record DelayedFireball(Ignis_Fireball_Entity fireball, UUID targetId, float speed) {}
 
     /** Linear ramp from 0.15 at 1.5s to 1.0 at 10s, then clamped for unlimited overcharge. */
     public static float chargeRatio(int elapsedTicks) {
@@ -112,25 +120,62 @@ public final class SoulFlameEffects {
         spawnCriticalFireball(player, target, Mth.clamp(power, MIN_POWER, 1.0f));
     }
 
-    /** Drops Cataclysm's purple abyss fireball from two blocks above the player's head onto the critical target. */
+    /**
+     * Summons Cataclysm's blue soul Ignis fireball two blocks above the player's head. It stays stationary and unarmed
+     * for 0.5 seconds, then {@link #tickDelayedFireballs} aims the same projectile at the target's current position.
+     */
     private static void spawnCriticalFireball(ServerPlayer player, Entity target, float power) {
         ServerLevel level = (ServerLevel)player.level;
         Vec3 origin = new Vec3(player.getX(), player.getY() + player.getBbHeight() + FIREBALL_ABOVE_HEAD, player.getZ());
-        Vec3 aim = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
-        Vec3 direction = aim.subtract(origin);
-        double distance = direction.length();
-        if (distance < 1.0E-4) {
-            direction = player.getLookAngle();
-        } else {
-            direction = direction.scale(1.0 / distance);
-        }
-        Ignis_Abyss_Fireball_Entity fireball = new Ignis_Abyss_Fireball_Entity(level, player);
+        Ignis_Fireball_Entity fireball = new Ignis_Fireball_Entity(level, player);
         fireball.setPos(origin.x, origin.y, origin.z);
+        fireball.setSoul(true);
         float speed = Mth.lerp(power, FIREBALL_MIN_SPEED, FIREBALL_MAX_SPEED);
-        fireball.shoot(direction.x, direction.y, direction.z, speed, 0.0f);
-        // Arm immediately so the descent can damage on its first possible collision instead of passing through unarmed.
-        fireball.setUp(0);
-        fireball.setFired(true);
-        if (!level.addFreshEntity(fireball)) fireball.discard();
+        // Keep the native countdown from arming it before our scheduler launches it after exactly 10 entity ticks.
+        fireball.setUp(FIREBALL_LAUNCH_DELAY_TICKS + 1);
+        fireball.setDeltaMovement(Vec3.ZERO);
+        if (level.addFreshEntity(fireball)) {
+            DELAYED_FIREBALLS.put(fireball.getUUID(), new DelayedFireball(fireball, target.getUUID(), speed));
+        } else {
+            fireball.discard();
+        }
+    }
+
+    /** Called once at the end of each server level tick to launch pending blue fireballs after their 0.5-second hold. */
+    public static void tickDelayedFireballs(ServerLevel level) {
+        if (DELAYED_FIREBALLS.isEmpty()) return;
+        Iterator<Map.Entry<UUID, DelayedFireball>> iterator = DELAYED_FIREBALLS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            DelayedFireball pending = iterator.next().getValue();
+            Ignis_Fireball_Entity fireball = pending.fireball();
+            if (!fireball.isAlive()) {
+                iterator.remove();
+                continue;
+            }
+            if (fireball.level != level) continue;
+            if (fireball.tickCount < FIREBALL_LAUNCH_DELAY_TICKS) continue;
+            iterator.remove();
+            Entity target = level.getEntity(pending.targetId());
+            if (target == null || !target.isAlive()) {
+                fireball.discard();
+                continue;
+            }
+            Vec3 aim = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
+            Vec3 direction = aim.subtract(fireball.position());
+            if (direction.lengthSqr() < 1.0E-8) {
+                direction = new Vec3(0.0, -1.0, 0.0);
+            } else {
+                direction = direction.normalize();
+            }
+            fireball.shoot(direction.x, direction.y, direction.z, pending.speed(), 0.0f);
+            fireball.setUp(0);
+            fireball.setFired(true);
+        }
+    }
+
+    /** Cancels still-waiting fireballs when the server stops; already launched projectiles are left to finish naturally. */
+    public static void clearDelayedFireballs() {
+        for (DelayedFireball pending : DELAYED_FIREBALLS.values()) pending.fireball().discard();
+        DELAYED_FIREBALLS.clear();
     }
 }
