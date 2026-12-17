@@ -38,6 +38,8 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LiquidBlock;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.Vec3;
 import net.minecraftforge.common.MinecraftForge;
@@ -87,6 +89,7 @@ import slimeknights.tconstruct.tools.stats.RepairKitStats;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
@@ -124,7 +127,7 @@ public final class SelfTests {
         test(results, "Void Erosion scaling", SelfTests::testVoidErosion);
         test(results, "Unburned Soul charge, explosion and crit empowerment", () -> testUnburnedSoul(level, fake, spawn));
         test(results, "Scorching Atmosphere toggle and elytra flag", () -> testScorching(level, fake));
-        test(results, "Lava Walker surface support", () -> testLavaWalker(level, fake, spawn));
+        test(results, "Lava Walker melting-netherrack shelf", () -> testLavaWalker(level, fake, spawn));
         test(results, "Soul Forging quake and cooldown", () -> testSoulForging(level, fake, spawn));
         test(results, "Monstrous low-health blast", () -> testMonstrous(level, fake, spawn));
 
@@ -999,54 +1002,118 @@ public final class SelfTests {
 
     private static void testLavaWalker(ServerLevel level, FakePlayer fake, BlockPos spawn) {
         resetPlayer(fake);
-        BlockPos search = new BlockPos(spawn.getX() + 5, spawn.getY(), spawn.getZ() + 5);
-        int surfaceY = level.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, search).getY();
-        BlockPos lavaPos = new BlockPos(search.getX(), surfaceY - 1, search.getZ());
-        BlockState previous = level.getBlockState(lavaPos);
+        Block melting = LavaWalkerManager.meltingNetherrack();
+        check(melting != null, "Cataclysm's melting_netherrack block is not registered; 1.18.2-style Lava Walker cannot work");
+        BlockState meltingState = melting.defaultBlockState();
+
+        int radius = LavaWalkerManager.TRANSFORM_RADIUS;
+        BlockPos center = new BlockPos(spawn.getX() + 30, 0, spawn.getZ() + 30);
+        // Build the temporary pool high in the air so terrain and wandering mobs cannot affect the conversion set.
+        int floorY = 200;
+        BlockPos under = new BlockPos(center.getX(), floorY, center.getZ());
+        Map<BlockPos, BlockState> saved = new HashMap<>();
+        Zombie obstructing = null;
         try {
-            level.setBlockAndUpdate(lavaPos, Blocks.LAVA.defaultBlockState());
-            fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 0.82, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
-            fake.setOnGround(false);
-            fake.setDeltaMovement(0.0, -0.1, 0.0);
-            fake.updateFluidHeightAndDoFluidPushing(FluidTags.LAVA, 0.0);
-            double fluidHeight = fake.getFluidHeight(FluidTags.LAVA);
-            check(fluidHeight > 0.0 && fluidHeight <= 0.5, "test setup: expected 0 < lava height <= 0.5, got " + fluidHeight);
-            LavaWalkerModifier modifier = new LavaWalkerModifier();
-            ModifierEntry entry = new ModifierEntry(Modifiers.LAVA_WALKER_ID, 1);
+            // A clean 11x11 lava pool: source lava at the feet layer, air above, so the conversion set is deterministic.
+            for (int dx = -radius - 1; dx <= radius + 1; dx++) {
+                for (int dz = -radius - 1; dz <= radius + 1; dz++) {
+                    BlockPos base = new BlockPos(center.getX() + dx, floorY, center.getZ() + dz);
+                    setTestBlock(level, saved, base, Blocks.LAVA.defaultBlockState());
+                    setTestBlock(level, saved, base.above(), Blocks.AIR.defaultBlockState());
+                    setTestBlock(level, saved, base.above(2), Blocks.AIR.defaultBlockState());
+                }
+            }
+            // The individual exclusions Cataclysm 1.18.2's server event enforces on every candidate block: a lid above,
+            // flowing (non-source) lava and an entity occupying the block. Water is checked separately below so that
+            // its lava-neighbour reaction cannot interfere with the expected conversion set.
+            BlockPos blockedAbove = new BlockPos(center.getX() + 1, floorY, center.getZ());
+            BlockPos flowingLava = new BlockPos(center.getX(), floorY, center.getZ() + 1);
+            BlockPos obstructed = new BlockPos(center.getX() - 1, floorY, center.getZ());
+            setTestBlock(level, saved, blockedAbove.above(), Blocks.STONE.defaultBlockState());
+            setTestBlock(level, saved, flowingLava, Blocks.LAVA.defaultBlockState().setValue(LiquidBlock.LEVEL, 2));
+            obstructing = spawnTarget(level, obstructed.getX() + 0.5, floorY + 0.2, obstructed.getZ() + 0.5);
+
+            fake.moveTo(center.getX() + 0.5, floorY + 1.0, center.getZ() + 0.5, 0.0f, 0.0f);
+            check(fake.getX() == center.getX() + 0.5 && fake.getY() == floorY + 1.0 && fake.getZ() == center.getZ() + 0.5, "test setup: fake did not move to the lava pool: " + new Vec3(fake.getX(), fake.getY(), fake.getZ()) + " want " + center + " floorY " + floorY);
+            fake.setDeltaMovement(Vec3.ZERO);
+            fake.setOnGround(true);
+
             ItemStack leggings = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.LEGGINGS).asItem(), Modifiers.LAVA_WALKER_ID);
             fake.setItemSlot(EquipmentSlot.LEGS, leggings);
             check(!LavaWalkerModifier.isActive(fake), "Lava Walker must not activate from the leggings slot");
-            modifier.onInventoryTick(ToolStack.from(leggings), entry, level, fake, 1, false, true, leggings);
-            check(!fake.isOnGround() && fake.getDeltaMovement().y < 0.0, "old leggings placement still got lava-walking behavior");
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(under).is(Blocks.LAVA), "legs-only Lava Walker converted lava");
 
             ItemStack boots = makeTool(TinkerTools.plateArmor.get(ArmorSlotType.BOOTS).asItem(), Modifiers.LAVA_WALKER_ID);
             fake.setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
             fake.setItemSlot(EquipmentSlot.FEET, boots);
             check(LavaWalkerModifier.isActive(fake), "Lava Walker did not activate from worn boots");
+
             fake.getAbilities().flying = true;
             check(!LavaWalkerModifier.isActive(fake), "creative flight must disable Lava Walker");
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(under).is(Blocks.LAVA), "creative flight must not convert lava");
             fake.getAbilities().flying = false;
             fake.setNoGravity(true);
             check(!LavaWalkerModifier.isActive(fake), "no-gravity must disable Lava Walker");
             fake.setNoGravity(false);
-            check(LavaWalkerManager.findLavaSupportY(fake) == lavaPos.getY(), "lava surface anchor was not resolved beneath the player");
-            Set<BlockPos> platform = LavaWalkerManager.computePlatform(level, lavaPos.getX(), lavaPos.getZ(), lavaPos.getY());
-            check(platform.contains(lavaPos), "client collision shelf did not cover the lava block under the player");
-            check(platform.size() <= 25 && platform.stream().allMatch(pos -> level.getFluidState(pos).is(FluidTags.LAVA)),
-                    "client collision shelf must contain only nearby lava blocks");
-            BlockPos above = lavaPos.above();
-            BlockState abovePrevious = level.getBlockState(above);
-            try {
-                level.setBlockAndUpdate(above, Blocks.FIRE.defaultBlockState());
-                fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 3.0, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
-                check(LavaWalkerManager.findLavaSupportY(fake) == lavaPos.getY(), "non-solid fire above lava must not stop the surface search");
-            } finally {
-                level.setBlockAndUpdate(above, abovePrevious);
-                fake.moveTo(lavaPos.getX() + 0.5, lavaPos.getY() + 0.82, lavaPos.getZ() + 0.5, 0.0f, 0.0f);
+
+            fake.setShiftKeyDown(true);
+            check(!LavaWalkerModifier.isActive(fake), "sneaking must disable Lava Walker");
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(under).is(Blocks.LAVA), "sneaking must not convert lava");
+            fake.setShiftKeyDown(false);
+
+            fake.setOnGround(false);
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(under).is(Blocks.LAVA), "airborne Lava Walker must not convert lava");
+            fake.setOnGround(true);
+
+            Set<BlockPos> expected = new HashSet<>();
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    BlockPos pos = new BlockPos(center.getX() + dx, floorY, center.getZ() + dz);
+                    if (pos.closerToCenterThan(new Vec3(fake.getX(), fake.getY(), fake.getZ()), radius) && !pos.equals(blockedAbove)
+                            && !pos.equals(flowingLava) && !pos.equals(obstructed)) {
+                        expected.add(pos);
+                    }
+                }
             }
-            modifier.onInventoryTick(ToolStack.from(boots), entry, level, fake, 0, false, true, boots);
-            check(fake.isOnGround(), "Lava Walker did not set the player on ground at the lava surface");
-            check(fake.getDeltaMovement().y >= 0.0, "Lava Walker did not cancel downward motion: " + fake.getDeltaMovement().y);
+            double beforeX = fake.getX(), beforeY = fake.getY(), beforeZ = fake.getZ();
+            LavaWalkerManager.tick(fake);
+            check(fake.getX() == beforeX && fake.getY() == beforeY && fake.getZ() == beforeZ,
+                    "1.18.2-style Lava Walker must not teleport or move the player");
+            check(fake.getDeltaMovement().lengthSqr() == 0.0, "Lava Walker must not change the player's motion");
+
+            Set<BlockPos> converted = new HashSet<>();
+            for (int dx = -radius; dx <= radius; dx++) {
+                for (int dz = -radius; dz <= radius; dz++) {
+                    BlockPos pos = new BlockPos(center.getX() + dx, floorY, center.getZ() + dz);
+                    if (level.getBlockState(pos).equals(meltingState)) converted.add(pos);
+                }
+            }
+            check(converted.equals(expected), "Lava Walker shelf differs from the Cataclysm 1.18.2 conversion set: expected "
+                    + expected.size() + ", got " + converted.size());
+            for (BlockPos pos : expected) {
+                check(level.getBlockTicks().hasScheduledTick(pos, melting), "melting netherrack was not scheduled to melt back at " + pos);
+            }
+            check(level.getBlockState(blockedAbove).is(Blocks.LAVA), "lava with a block above must not be converted");
+            check(level.getBlockState(flowingLava).getValue(LiquidBlock.LEVEL) == 2, "flowing lava must not be converted");
+            check(level.getBlockState(obstructed).is(Blocks.LAVA), "lava occupied by an entity must not be converted");
+
+            // Water is never a conversion target: a water source placed in the candidate layer must stay water.
+            setTestBlock(level, saved, under, Blocks.WATER.defaultBlockState());
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(under).is(Blocks.WATER), "water must not be converted");
+
+            // Removing the lid exposes one more source block: sneaking still blocks the conversion, standing converts it.
+            setTestBlock(level, saved, blockedAbove.above(), Blocks.AIR.defaultBlockState());
+            fake.setShiftKeyDown(true);
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(blockedAbove).is(Blocks.LAVA), "sneaking wearer must not convert newly exposed lava");
+            fake.setShiftKeyDown(false);
+            LavaWalkerManager.tick(fake);
+            check(level.getBlockState(blockedAbove).equals(meltingState), "reactivated Lava Walker did not convert the unblocked lava: state=" + level.getBlockState(blockedAbove) + " active=" + LavaWalkerModifier.isActive(fake) + " onGround=" + fake.isOnGround() + " shift=" + fake.isShiftKeyDown() + " above=" + level.getBlockState(blockedAbove.above()) + " inRadius=" + blockedAbove.closerToCenterThan(new Vec3(fake.getX(), fake.getY(), fake.getZ()), radius) + " pos=" + new Vec3(fake.getX(), fake.getY(), fake.getZ()) + " blockedAbove=" + blockedAbove + " expected=" + expected.size() + " converted=" + converted.size());
 
             fake.setRemainingFireTicks(300);
             LivingAttackEvent protectedAttack = new LivingAttackEvent(fake, DamageSource.LAVA, 4.0f);
@@ -1054,15 +1121,24 @@ public final class SelfTests {
             check(protectedAttack.isCanceled(), "active Lava Walker did not cancel a lava damage event");
             check(fake.getRemainingFireTicks() == 0, "active Lava Walker did not clear the fire ticks set by lavaHurt");
             fake.setShiftKeyDown(true);
-            check(!LavaWalkerModifier.isActive(fake), "sneaking must disable Lava Walker");
             LivingAttackEvent sneakAttack = new LivingAttackEvent(fake, DamageSource.LAVA, 4.0f);
             MinecraftForge.EVENT_BUS.post(sneakAttack);
             check(!sneakAttack.isCanceled(), "sneaking must allow normal lava damage and sinking");
             fake.setShiftKeyDown(false);
         } finally {
-            level.setBlockAndUpdate(lavaPos, previous);
+            if (obstructing != null) obstructing.discard();
+            for (Map.Entry<BlockPos, BlockState> entry : saved.entrySet()) {
+                level.setBlock(entry.getKey(), entry.getValue(), 2);
+            }
+            fake.setShiftKeyDown(false);
+            fake.setOnGround(false);
             resetPlayer(fake);
         }
+    }
+
+    private static void setTestBlock(ServerLevel level, Map<BlockPos, BlockState> saved, BlockPos pos, BlockState state) {
+        saved.putIfAbsent(pos, level.getBlockState(pos));
+        level.setBlock(pos, state, 2);
     }
 
     private static void testSoulForging(ServerLevel level, FakePlayer fake, BlockPos spawn) {

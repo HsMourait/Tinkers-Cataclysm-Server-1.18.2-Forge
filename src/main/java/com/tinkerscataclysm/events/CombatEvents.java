@@ -121,14 +121,12 @@ public final class CombatEvents {
     @SubscribeEvent
     public static void onPlayerLoggedOut(PlayerEvent.PlayerLoggedOutEvent event) {
         ManiaManager.deactivate(event.getPlayer());
-        LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
         UnburnedSoulModifier.clearChargeState(event.getPlayer());
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
-        LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
         UnburnedSoulModifier.clearChargeState(event.getPlayer());
     }
@@ -139,7 +137,6 @@ public final class CombatEvents {
             UnburnedSoulModifier.finishCharge(player, false);
             UnburnedSoulModifier.sanitizePlayerTools(player);
         }
-        LavaWalkerManager.clearAll();
         SoulSigilManager.clearAll();
         SoulFlameEffects.clearDelayedFireballTracking();
     }
@@ -148,7 +145,6 @@ public final class CombatEvents {
     public static void onLivingDeath(LivingDeathEvent event) {
         if (event.getEntityLiving() instanceof Player player && !player.level.isClientSide) {
             ManiaManager.discard(player);
-            LavaWalkerManager.discard(player);
             SoulSigilManager.clearCharge(player.getUUID());
             UnburnedSoulModifier.clearChargeState(player);
             CompoundTag data = player.getPersistentData();
