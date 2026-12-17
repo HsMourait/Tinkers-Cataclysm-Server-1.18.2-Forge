@@ -52,6 +52,10 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
     @Override
     public InteractionResult onToolUse(IToolStackView tool, ModifierEntry modifier, Player player, InteractionHand hand, InteractionSource source) {
         if (source != InteractionSource.RIGHT_CLICK) return InteractionResult.PASS;
+        // This is a server-only mod. If its jar is accidentally loaded on a physical client (for example in a
+        // singleplayer instance), the client-side copy must behave like the display stub and never start a local
+        // charge or touch the shared server state used by the integrated server.
+        if (!(player instanceof ServerPlayer)) return InteractionResult.PASS;
         if (player.getCooldowns().isOnCooldown(player.getItemInHand(hand).getItem())) return InteractionResult.PASS;
         ModDataNBT data = tool.getPersistentData();
         // While right click is held the client may resend its use request before it has received the using-item
@@ -81,11 +85,7 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
 
     @Override
     public void onUsingTick(IToolStackView tool, ModifierEntry modifier, LivingEntity entity, int timeLeft) {
-        if (!(entity instanceof ServerPlayer player) || !tool.getPersistentData().getBoolean(CHARGING)) return;
-        tickChargeLock(player);
-        int elapsed = Math.max(0, entity.tickCount - tool.getPersistentData().getInt(CHARGE_START));
-        if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
-        SoulFlameEffects.updateChargeSigil(player, SoulFlameEffects.chargeRatio(elapsed), elapsed);
+        if (entity instanceof ServerPlayer player) tickCharging(player);
     }
 
     @Override
@@ -107,8 +107,10 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         data.remove(CHARGING);
         data.remove(CHARGE_START);
         if (!wasCharging) return;
-        SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(entity.getUUID());
+        // Only the logical server may consume the sigil anchor or release effects. Clearing the local flags above is
+        // harmless on the client; the shared static manager maps must never be mutated by a client-side copy.
         if (!(entity instanceof ServerPlayer player)) return;
+        SoulSigilManager.SigilAnchor anchor = SoulSigilManager.removeCharge(player.getUUID());
         player.getCooldowns().addCooldown(tool.getItem(), COOLDOWN_TICKS);
         clearChargeLock(player);
 
@@ -176,19 +178,43 @@ public class UnburnedSoulModifier extends CataclysmDerivedModifier implements Ge
         if (!data.getBoolean(ROOT_ACTIVE)) beginChargeLock(serverPlayer);
     }
 
-    /** True while the player is actively using a modifiable melee weapon whose charging modifier is Unburned Soul. */
+    /**
+     * True while the player is actively using a modifiable melee weapon whose charging modifier is Unburned Soul.
+     * Tinkers normally exposes the active modifier ID from tool NBT, but that marker can be cleared while vanilla
+     * still reports the item as in use (for example when another system replaces the held stack without our NBT).
+     * In that case fall back to the tool's effective modifier list and our own CHARGING flag, which stays authoritative.
+     */
     public static boolean isCharging(Player player) {
         if (!player.isUsingItem()) return false;
         ItemStack stack = player.getUseItem();
         if (!stack.is(TinkerTags.Items.MODIFIABLE)) return false;
         ToolStack tool = ToolStack.from(stack);
+        if (!tool.getPersistentData().getBoolean(CHARGING)) return false;
         ModifierEntry active = ModifierUtil.getActiveModifier(tool);
-        return active != null && active.matches(Modifiers.UNBURNED_SOUL_ID) && tool.getPersistentData().getBoolean(CHARGING);
+        if (active != null) return active.matches(Modifiers.UNBURNED_SOUL_ID);
+        return tool.getModifiers().getLevel(Modifiers.UNBURNED_SOUL_ID) > 0;
+    }
+
+    /**
+     * Server-tick progression for an active charge. This is intentionally independent of Tinkers' active-modifier
+     * marker: the player's using-item state, our CHARGING flag and the tool's effective Unburned Soul entry are
+     * enough to keep the root and grow the sigil. Also called from onUsingTick, so both delivery paths agree.
+     */
+    public static void tickCharging(Player player) {
+        if (!(player instanceof ServerPlayer serverPlayer)) return;
+        tickChargeLock(serverPlayer);
+        if (!isCharging(serverPlayer)) return;
+        ToolStack tool = ToolStack.from(serverPlayer.getUseItem());
+        int elapsed = Math.max(0, serverPlayer.tickCount - tool.getPersistentData().getInt(CHARGE_START));
+        if (elapsed < SoulFlameEffects.MIN_CHARGE_TICKS) return;
+        SoulFlameEffects.updateChargeSigil(serverPlayer, SoulFlameEffects.chargeRatio(elapsed), elapsed);
     }
 
     @Override
     protected void registerHooks(ModifierHookMap.Builder hookBuilder) {
         super.registerHooks(hookBuilder);
-        hookBuilder.addHook(this, TinkerHooks.CHARGEABLE_INTERACT, TinkerHooks.MELEE_HIT);
+        // CHARGEABLE_INTERACT starts the charge. GENERAL_INTERACT is the fallback Tinkers uses for release,
+        // duration and animation pointers when the active-modifier marker is unavailable; both reach the same code.
+        hookBuilder.addHook(this, TinkerHooks.CHARGEABLE_INTERACT, TinkerHooks.GENERAL_INTERACT, TinkerHooks.MELEE_HIT);
     }
 }

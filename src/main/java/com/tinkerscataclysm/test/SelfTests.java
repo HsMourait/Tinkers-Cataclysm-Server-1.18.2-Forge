@@ -241,7 +241,7 @@ public final class SelfTests {
         check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MODIFIER_TRAITS), "Blazing Soul MODIFIER_TRAITS hook missing");
         check(Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_LAUNCH) && Modifiers.BLAZING_SOUL.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Blazing Soul hooks missing");
         check(Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.MELEE_HIT) && Modifiers.BURNING_BLOOD.get().getHooks().hasHook(TinkerHooks.PROJECTILE_HIT), "Burning Blood hooks missing");
-        check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT), "Unburned Soul hooks missing");
+        check(Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.CHARGEABLE_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.GENERAL_INTERACT) && Modifiers.UNBURNED_SOUL.get().getHooks().hasHook(TinkerHooks.MELEE_HIT), "Unburned Soul hooks missing (including the general-interaction fallback)");
         check(Modifiers.LAVA_SIGHT.get().getHooks().hasHook(TinkerHooks.DAMAGE_DEALT), "Lava Sight DAMAGE_DEALT hook missing");
         check(Modifiers.SCORCHING_ATMOSPHERE.get().getHooks().hasHook(TinkerHooks.ELYTRA_FLIGHT), "Scorching Atmosphere ELYTRA_FLIGHT hook missing");
         check(Modifiers.FIRE_RING.get().getHooks().hasHook(TinkerHooks.DAMAGE_TAKEN), "Fire Ring DAMAGE_TAKEN hook missing");
@@ -623,6 +623,34 @@ public final class SelfTests {
         check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "holding through the repeated use request did not enter the empowered state");
         check(fake.getCooldowns().isOnCooldown(repeatStack.getItem()), "real release after repeated use did not apply the cooldown");
         check(!SoulSigilManager.hasCharge(fake.getUUID()), "real release after repeated use left the charge sigil behind");
+        SoulFlameEffects.clearDelayedFireballTracking();
+        UnburnedSoulModifier.clearChargeLock(fake);
+        resetPlayer(fake);
+
+        // Regression: if Tinkers active-modifier marker disappears while vanilla still reports the item as in use,
+        // the player must not be left holding a dead charge. Server-tick progression and the general interaction
+        // fallback must still grow the sigil, keep the root and finish the empowered release.
+        ItemStack fallbackStack = makeStableTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
+        fake.setItemSlot(EquipmentSlot.MAINHAND, fallbackStack);
+        InteractionResultHolder<ItemStack> fallbackUse = fallbackStack.use(level, fake, InteractionHand.MAIN_HAND);
+        check(fallbackUse.getResult().consumesAction() && fake.isUsingItem() && UnburnedSoulModifier.isCharging(fake), "fallback-path charge did not start");
+        ToolStack fallbackTool = ToolStack.from(fake.getUseItem());
+        int fallbackStart = fallbackTool.getPersistentData().getInt(TinkersCataclysm.id("unburned_soul_start"));
+        fake.tickCount = fallbackStart + 10;
+        UnburnedSoulModifier.tickCharging(fake);
+        ModifierUtil.finishUsingItem(fallbackTool);
+        check(ModifierUtil.getActiveModifier(fallbackTool) == null, "test setup could not clear Tinkers active modifier");
+        check(fake.isUsingItem(), "clearing Tinkers active modifier unexpectedly stopped vanilla item use");
+        check(UnburnedSoulModifier.isCharging(fake), "charge was lost when Tinkers active-modifier marker disappeared");
+        fake.tickCount = fallbackStart + SoulFlameEffects.MIN_CHARGE_TICKS;
+        UnburnedSoulModifier.tickCharging(fake);
+        check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "root was lost after Tinkers active-modifier marker disappeared");
+        check(SoulSigilManager.hasCharge(fake.getUUID()), "server-tick progression did not manifest the sigil after active-modifier loss");
+        fake.releaseUsingItem();
+        check(!fake.isUsingItem() && !UnburnedSoulModifier.isCharging(fake), "fallback release left the player charging");
+        check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) > level.getGameTime(), "fallback release after active-modifier loss did not enter the empowered state");
+        check(fake.getCooldowns().isOnCooldown(fallbackStack.getItem()), "fallback release after active-modifier loss did not apply the cooldown");
+        check(!SoulSigilManager.hasCharge(fake.getUUID()), "fallback release after active-modifier loss left the charge sigil behind");
         SoulFlameEffects.clearDelayedFireballTracking();
         UnburnedSoulModifier.clearChargeLock(fake);
         resetPlayer(fake);

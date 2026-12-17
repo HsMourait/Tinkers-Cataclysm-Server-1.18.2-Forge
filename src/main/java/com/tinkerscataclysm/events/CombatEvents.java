@@ -86,7 +86,7 @@ public final class CombatEvents {
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
             LavaWalkerManager.tick(event.player);
-            UnburnedSoulModifier.tickChargeLock(event.player);
+            UnburnedSoulModifier.tickCharging(event.player);
             SoulSigilManager.tickPlayer(event.player);
             ManiaManager.tick(event.player);
         }
@@ -130,7 +130,7 @@ public final class CombatEvents {
 
     @SubscribeEvent
     public static void onLivingDeath(LivingDeathEvent event) {
-        if (event.getEntityLiving() instanceof Player player) {
+        if (event.getEntityLiving() instanceof Player player && !player.level.isClientSide) {
             ManiaManager.discard(player);
             LavaWalkerManager.discard(player);
             SoulSigilManager.clearCharge(player.getUUID());

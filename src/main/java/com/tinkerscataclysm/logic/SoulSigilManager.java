@@ -140,6 +140,8 @@ public final class SoulSigilManager {
     @SubscribeEvent
     public static void onEntityJoinWorld(EntityJoinWorldEvent event) {
         Entity entity = event.getEntity();
+        // Server-only bookkeeping: a physical client must render the synced sigil normally and never cancel it.
+        if (entity.level.isClientSide) return;
         if (entity instanceof Flame_Strike_Entity && entity.getTags().contains(SIGIL_TAG)) {
             boolean managed = false;
             for (ActiveSigil active : CHARGES.values()) {
