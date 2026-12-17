@@ -10,7 +10,7 @@ import com.tinkerscataclysm.logic.SoulFlameEffects;
 import com.tinkerscataclysm.logic.SoulSigilManager;
 import com.tinkerscataclysm.registry.Modifiers;
 import L_Ender.cataclysm.entity.effect.Flame_Strike_Entity;
-import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
+import L_Ender.cataclysm.entity.projectile.Ignis_Abyss_Fireball_Entity;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.nbt.CompoundTag;
@@ -481,9 +481,9 @@ public final class SelfTests {
                 entity -> entity.getTags().contains(SoulSigilManager.SIGIL_TAG)).stream().findFirst().orElse(null);
     }
 
-    private static Ignis_Fireball_Entity findSoulFireball(ServerLevel level, FakePlayer fake) {
-        return level.getEntitiesOfClass(Ignis_Fireball_Entity.class, fake.getBoundingBox().inflate(12.0),
-                entity -> entity.getOwner() == fake && entity.isSoul()).stream().findFirst().orElse(null);
+    private static Ignis_Abyss_Fireball_Entity findAbyssFireball(ServerLevel level, FakePlayer fake) {
+        return level.getEntitiesOfClass(Ignis_Abyss_Fireball_Entity.class, fake.getBoundingBox().inflate(12.0),
+                entity -> entity.getOwner() == fake).stream().findFirst().orElse(null);
     }
 
     private static void testUnburnedSoul(ServerLevel level, FakePlayer fake, BlockPos spawn) {
@@ -496,6 +496,10 @@ public final class SelfTests {
 
         fake.moveTo(spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5, 0.0f, 0.0f);
         if ((fake.tickCount & 1) != 0) fake.tickCount++;
+        double baseSpeed = fake.getAttributeValue(Attributes.MOVEMENT_SPEED);
+        double anchorX = fake.getX();
+        double anchorY = fake.getY();
+        double anchorZ = fake.getZ();
         ItemStack sword = makeTool(TinkerTools.sword.get(), Modifiers.UNBURNED_SOUL_ID);
         fake.setItemSlot(EquipmentSlot.MAINHAND, sword);
         ToolStack tool = ToolStack.from(sword);
@@ -505,10 +509,17 @@ public final class SelfTests {
         // 2.05 blocks from the player: outside the 0.3-power sigil AABB even with the zombie's own half-width, but inside the release explosion radius.
         Zombie outsideSigil = spawnTarget(level, spawn.getX() + 2.55, spawn.getY() + 1.0, spawn.getZ() + 0.5);
         Zombie critTarget = null;
+        Ignis_Abyss_Fireball_Entity fireball = null;
         try {
             InteractionResult use = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
             check(use.consumesAction(), "right-click charge did not start");
             check(UnburnedSoulModifier.isCharging(fake), "isCharging should be true right after use");
+            check(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) < 1.0E-8, "charging did not zero the player's movement speed");
+            fake.moveTo(anchorX + 1.0, anchorY + 0.7, anchorZ - 0.4, fake.getYRot(), fake.getXRot());
+            fake.setDeltaMovement(0.4, 0.3, 0.2);
+            UnburnedSoulModifier.tickChargeLock(fake);
+            check(fake.distanceToSqr(anchorX, anchorY, anchorZ) < 1.0E-8, "charging player moved away from the root anchor or changed height");
+            check(fake.getDeltaMovement().lengthSqr() < 1.0E-10, "charging player retained motion after the root tick");
             tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 60);
             modifier.onUsingTick(tool, entry, fake, 0);
             check(SoulSigilManager.hasCharge(fake.getUUID()), "charging did not create the Cataclysm flame sigil");
@@ -535,6 +546,9 @@ public final class SelfTests {
             ModifierUtil.finishUsingItem(tool);
             fake.stopUsingItem();
             check(stopped && !UnburnedSoulModifier.isCharging(fake), "charging state was not cleared on release");
+            check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "releasing did not restore the player's movement speed");
+            check(fake.getCooldowns().isOnCooldown(sword.getItem()), "charging did not apply the 200-tick cooldown");
+            check(Math.abs(fake.getCooldowns().getCooldownPercent(sword.getItem(), 0.0f) - 1.0f) < 0.001f, "cooldown is not a full 10 seconds");
             check(!SoulSigilManager.hasCharge(fake.getUUID()) && sigil.isRemoved(), "releasing did not remove the charge sigil before the explosion");
             check(outsideSigil.getHealth() < blastBefore || !outsideSigil.isAlive(), "native release explosion did not hurt the target outside the sigil but inside explosion radius");
             check(fake.getHealth() == fakeBefore, "native release explosion damaged its player source");
@@ -546,14 +560,32 @@ public final class SelfTests {
             float critBefore = critTarget.getHealth();
             ToolAttackContext critContext = new ToolAttackContext(fake, fake, InteractionHand.MAIN_HAND, critTarget, critTarget, true, 1.0f, false);
             modifier.afterMeleeHit(tool, entry, critContext, 1.0f);
-            Ignis_Fireball_Entity fireball = findSoulFireball(level, fake);
-            check(fireball != null, "empowered critical did not summon Cataclysm's Ignis fireball");
-            check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0, "summoned fireball was not armed and aimed at the critical target");
+            fireball = findAbyssFireball(level, fake);
+            check(fireball != null, "empowered critical did not summon Cataclysm's purple abyss fireball");
+            check(Math.abs(fireball.getY() - (anchorY + fake.getBbHeight() + SoulFlameEffects.FIREBALL_ABOVE_HEAD)) < 0.001, "abyss fireball did not spawn two blocks above the player's head: y=" + fireball.getY());
+            check(Math.abs(fireball.getX() - anchorX) < 0.001 && Math.abs(fireball.getZ() - anchorZ) < 0.001, "abyss fireball did not spawn above the player");
+            check(fireball.getFired() && fireball.getDeltaMovement().lengthSqr() > 0.0 && fireball.getDeltaMovement().y < 0.0, "summoned abyss fireball was not armed to slam down toward the target");
             for (int i = 0; i < 40 && !fireball.isRemoved(); i++) fireball.tick();
-            check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native Ignis fireball did not hit and damage the critical target");
-            check(fireball.isRemoved(), "native Ignis fireball did not resolve its hit");
+            check(critTarget.getHealth() < critBefore || !critTarget.isAlive(), "native abyss fireball did not smash into and damage the critical target");
+            check(fireball.isRemoved(), "native abyss fireball did not resolve its hit");
+
+            InteractionResult blocked = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+            check(!blocked.consumesAction() && !UnburnedSoulModifier.isCharging(fake), "player could start another charge during the 10-second cooldown");
+            fake.getCooldowns().removeCooldown(sword.getItem());
+            fake.getPersistentData().remove(UnburnedSoulModifier.EMPOWERED_UNTIL);
+            fake.getPersistentData().remove(UnburnedSoulModifier.EMPOWERED_POWER);
+            InteractionResult shortUse = modifier.onToolUse(tool, entry, fake, InteractionHand.MAIN_HAND, InteractionSource.RIGHT_CLICK);
+            check(shortUse.consumesAction(), "short-charge cooldown test could not start charging");
+            tool.getPersistentData().putInt(TinkersCataclysm.id("unburned_soul_start"), fake.tickCount - 5);
+            modifier.onStoppedUsing(tool, entry, fake, 0);
+            fake.stopUsingItem();
+            check(fake.getCooldowns().isOnCooldown(sword.getItem()), "even a cancelled short charge must apply the 10-second cooldown");
+            check(fake.getPersistentData().getLong(UnburnedSoulModifier.EMPOWERED_UNTIL) == 0L, "short charge below 0.5s must not trigger the explosion or empowerment");
+            check(Math.abs(fake.getAttributeValue(Attributes.MOVEMENT_SPEED) - baseSpeed) < 1.0E-8, "short charge cleanup did not restore movement speed");
         } finally {
             SoulSigilManager.clearAll();
+            UnburnedSoulModifier.clearChargeLock(fake);
+            if (fireball != null) fireball.discard();
             if (critTarget != null) critTarget.discard();
             insideSigil.discard();
             outsideSigil.discard();

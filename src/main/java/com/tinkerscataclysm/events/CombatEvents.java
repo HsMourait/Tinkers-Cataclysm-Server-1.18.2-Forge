@@ -83,6 +83,7 @@ public final class CombatEvents {
     public static void onPlayerTick(TickEvent.PlayerTickEvent event) {
         if (event.phase == TickEvent.Phase.END && !event.player.level.isClientSide) {
             LavaWalkerManager.tick(event.player);
+            UnburnedSoulModifier.tickChargeLock(event.player);
             SoulSigilManager.tickPlayer(event.player);
             ManiaManager.tick(event.player);
         }
@@ -93,12 +94,14 @@ public final class CombatEvents {
         ManiaManager.deactivate(event.getPlayer());
         LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
+        UnburnedSoulModifier.clearChargeLock(event.getPlayer());
     }
 
     @SubscribeEvent
     public static void onPlayerChangedDimension(PlayerEvent.PlayerChangedDimensionEvent event) {
         LavaWalkerManager.discard(event.getPlayer());
         SoulSigilManager.clearCharge(event.getPlayer().getUUID());
+        UnburnedSoulModifier.clearChargeLock(event.getPlayer());
     }
 
     @SubscribeEvent
@@ -113,6 +116,7 @@ public final class CombatEvents {
             ManiaManager.discard(player);
             LavaWalkerManager.discard(player);
             SoulSigilManager.clearCharge(player.getUUID());
+            UnburnedSoulModifier.clearChargeLock(player);
             CompoundTag data = player.getPersistentData();
             data.remove(MOLTEN_FLAME_UNTIL);
             data.remove(MOLTEN_FLAME_DURATION);

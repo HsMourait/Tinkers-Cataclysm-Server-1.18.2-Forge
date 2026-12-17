@@ -1,7 +1,7 @@
 package com.tinkerscataclysm.logic;
 
 import com.tinkerscataclysm.modifiers.UnburnedSoulModifier;
-import L_Ender.cataclysm.entity.projectile.Ignis_Fireball_Entity;
+import L_Ender.cataclysm.entity.projectile.Ignis_Abyss_Fireball_Entity;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -21,6 +21,7 @@ public final class SoulFlameEffects {
     public static final float EXPLOSION_MAX_POWER = 2.0f;
     public static final float FIREBALL_MIN_SPEED = 0.9f;
     public static final float FIREBALL_MAX_SPEED = 1.5f;
+    public static final float FIREBALL_ABOVE_HEAD = 2.0f;
     private static final float MIN_POWER = 0.05f;
 
     private SoulFlameEffects() {}
@@ -71,10 +72,10 @@ public final class SoulFlameEffects {
         spawnCriticalFireball(player, target, Mth.clamp(power, MIN_POWER, 1.0f));
     }
 
-    /** Summons Cataclysm's own blue Ignis fireball from the attacker toward the critically hit target. */
+    /** Drops Cataclysm's purple abyss fireball from two blocks above the player's head onto the critical target. */
     private static void spawnCriticalFireball(ServerPlayer player, Entity target, float power) {
         ServerLevel level = (ServerLevel)player.level;
-        Vec3 origin = player.getEyePosition();
+        Vec3 origin = new Vec3(player.getX(), player.getY() + player.getBbHeight() + FIREBALL_ABOVE_HEAD, player.getZ());
         Vec3 aim = new Vec3(target.getX(), target.getY() + target.getBbHeight() * 0.5, target.getZ());
         Vec3 direction = aim.subtract(origin);
         double distance = direction.length();
@@ -83,15 +84,11 @@ public final class SoulFlameEffects {
         } else {
             direction = direction.scale(1.0 / distance);
         }
-        double spawnDistance = Math.min(0.9, Math.max(0.25, distance * 0.25));
-        Vec3 spawn = origin.add(direction.scale(spawnDistance));
-
-        Ignis_Fireball_Entity fireball = new Ignis_Fireball_Entity(level, player);
-        fireball.setPos(spawn.x, spawn.y, spawn.z);
-        fireball.setSoul(true);
+        Ignis_Abyss_Fireball_Entity fireball = new Ignis_Abyss_Fireball_Entity(level, player);
+        fireball.setPos(origin.x, origin.y, origin.z);
         float speed = Mth.lerp(power, FIREBALL_MIN_SPEED, FIREBALL_MAX_SPEED);
         fireball.shoot(direction.x, direction.y, direction.z, speed, 0.0f);
-        // Start already armed so an adjacent target cannot be passed through on the first tick before timer-- fires it.
+        // Arm immediately so the descent can damage on its first possible collision instead of passing through unarmed.
         fireball.setUp(0);
         fireball.setFired(true);
         if (!level.addFreshEntity(fireball)) fireball.discard();
