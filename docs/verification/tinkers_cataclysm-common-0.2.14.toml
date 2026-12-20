@@ -1,0 +1,247 @@
+
+#炽魂: critical melee hits / full-draw bow hits add one Blazing Brand stack.
+[blazing_soul]
+	#Blazing Brand duration in ticks (300 = 15 s).
+	#Range: 1 ~ 1000000
+	brand_ticks = 300
+	#Maximum Blazing Brand stacks.
+	#Range: 1 ~ 100
+	max_stacks = 5
+
+#狂躁: Strength bonus based on health ratio.
+[mania]
+	#Below this health ratio the low-health bonus applies (must be lower than mid_health_threshold).
+	#Range: 0.0 ~ 1.0
+	low_health_threshold = 0.33
+	#Below this health ratio the mid-health bonus applies.
+	#Range: 0.0 ~ 1.0
+	mid_health_threshold = 0.66
+	#Strength amplifier added below low_health_threshold (2 = vanilla Strength II).
+	#Range: 0 ~ 10
+	low_health_bonus = 2
+	#Strength amplifier added below mid_health_threshold.
+	#Range: 0 ~ 10
+	mid_health_bonus = 1
+
+#燃烧之血: hitting a branded target heals the attacker.
+[burning_blood]
+	#Health healed per Blazing Brand level on the target.
+	#Range: 0.0 ~ 1000.0
+	heal_per_brand_level = 5.0
+
+#熔岩明视: attacks apply Blazing Brand with a cooldown.
+[lava_sight]
+	#Cooldown between brand applications in ticks (200 = 10 s).
+	#Range: 1 ~ 1000000
+	cooldown_ticks = 200
+	#Blazing Brand duration in ticks.
+	#Range: 1 ~ 1000000
+	brand_ticks = 300
+	#Maximum Blazing Brand stacks.
+	#Range: 1 ~ 100
+	brand_max_stacks = 5
+
+#火环: attackers are ignited and may receive Blazing Brand.
+[fire_ring]
+	#Chance per hit to add one Blazing Brand stack (0.2 = 20%).
+	#Range: 0.0 ~ 1.0
+	brand_chance = 0.2
+	#Seconds the attacker is set on fire.
+	#Range: 0 ~ 1000
+	fire_seconds = 5
+	#Blazing Brand duration in ticks.
+	#Range: 1 ~ 1000000
+	brand_ticks = 300
+	#Maximum Blazing Brand stacks.
+	#Range: 1 ~ 100
+	brand_max_stacks = 5
+
+#熔铸火焰: damage reduction window that shrinks with hits.
+[molten_flame]
+	#Window length in ticks per total Molten Flame level (10 = 0.5 s per level).
+	#Range: 1 ~ 100000
+	window_ticks_per_level = 10
+
+#骇人之恶: automatic low-health blast.
+[monstrous]
+	#Cooldown in ticks.
+	#Range: 1 ~ 1000000
+	cooldown_ticks = 350
+	#Entity search radius in blocks.
+	#Range: 0.0 ~ 64.0
+	effect_radius = 6.0
+	#Vanilla explosion strength (does not break blocks).
+	#Range: 0.0 ~ 20.0
+	explosion_power = 1.0
+	#How far in front of the player the blast is centered.
+	#Range: 0.0 ~ 8.0
+	forward_offset = 0.75
+	#Triggers at or below this health ratio (0.5 = 50%).
+	#Range: 0.0 ~ 1.0
+	health_threshold = 0.5
+	#Damage dealt as a multiple of the player's attack damage.
+	#Range: 0.0 ~ 100.0
+	damage_multiplier = 0.5
+	#Horizontal knockback strength.
+	#Range: 0.0 ~ 100.0
+	knockback_horizontal = 1.5
+	#Vertical knockback strength.
+	#Range: 0.0 ~ 10.0
+	knockback_vertical = 0.15
+	#Duration of the applied cataclysm:monstrous effect in ticks.
+	#Range: 1 ~ 1000000
+	effect_duration_ticks = 200
+
+#灵锻: right-click block quake.
+[soul_forging]
+	#Cooldown in ticks.
+	#Range: 1 ~ 1000000
+	cooldown_ticks = 80
+	#Entity search radius in blocks.
+	#Range: 0.0 ~ 64.0
+	effect_radius = 6.0
+	#Triggers the fire effect at or below this health ratio.
+	#Range: 0.0 ~ 1.0
+	health_threshold = 0.5
+	#Damage dealt as a multiple of the player's attack damage.
+	#Range: 0.0 ~ 100.0
+	damage_multiplier = 1.0
+	#Seconds targets are set on fire below the health threshold.
+	#Range: 0 ~ 1000
+	fire_seconds = 5
+	#Multiplier applied to the target's current vertical velocity.
+	#Range: 0.0 ~ 20.0
+	knockup_multiplier = 2.0
+
+#虚空侵蚀: bonus melee damage per level.
+[void_erosion]
+	#Fraction of the hit's base damage added per level (0.03 = 3%). The max level remains the recipe's max_level.
+	#Range: 0.0 ~ 100.0
+	bonus_per_level = 0.03
+
+#熔岩行者: 1.18.2 Cataclysm-style melting netherrack shelf.
+[lava_walker]
+	#Radius in blocks of source-lava-to-melting-netherrack conversion.
+	#Range: 0 ~ 32
+	transform_radius = 4
+	#Minimum first scheduled melt delay in ticks (same as Cataclysm 1.18.2: 60-120).
+	#Range: 1 ~ 1000000
+	melt_delay_min_ticks = 60
+	#Maximum first scheduled melt delay in ticks.
+	#Range: 1 ~ 1000000
+	melt_delay_max_ticks = 120
+	#Lava fluid height at or below which the buoyancy fallback stops a downward slide.
+	#Range: 0.0 ~ 1.0
+	buoyancy_depth = 0.5
+	#When deeper than buoyancy_depth, rise only while vertical speed is below this value.
+	#Range: 0.0 ~ 1.0
+	rise_threshold = 0.08
+	#Vertical speed added per tick while rising from deep lava.
+	#Range: 0.0 ~ 1.0
+	rise_step = 0.08
+	#Upper bound of the rise speed.
+	#Range: 0.0 ~ 2.0
+	max_rise_per_tick = 0.16
+
+#未焚之魂: held right-click charge, sigil pulses, release explosion and empowered fireballs.
+[unburned_soul]
+	#Ticks the button must be held before the sigil appears and release works (30 = 1.5 s).
+	#Range: 1 ~ 1000000
+	min_charge_ticks = 30
+	#Ticks to reach full charge power (200 = 10 s).
+	#Range: 1 ~ 1000000
+	max_charge_ticks = 200
+	#Sigil radius at minimum charge.
+	#Range: 0.0 ~ 64.0
+	sigil_min_radius = 1.2
+	#Sigil radius at full charge.
+	#Range: 0.0 ~ 64.0
+	sigil_max_radius = 3.5
+	#Release explosion effective radius as a multiple of the sigil radius (1.5 = 150%).
+	#Range: 0.0 ~ 20.0
+	explosion_radius_multiplier = 1.5
+	#Vertical offset of the sigil from the player's feet.
+	#Range: -8.0 ~ 8.0
+	sigil_y_offset = 0.18
+	#Ticks between sigil damage pulses (10 = 0.5 s).
+	#Range: 1 ~ 1000000
+	damage_interval_ticks = 10
+	#Damage per sigil pulse.
+	#Range: 0.0 ~ 10000.0
+	damage_per_pulse = 3.0
+	#Chance per damaged target per pulse to add one Blazing Brand stack.
+	#Range: 0.0 ~ 1.0
+	brand_chance = 0.15
+	#Blazing Brand duration added by the sigil in ticks.
+	#Range: 1 ~ 1000000
+	brand_ticks = 200
+	#Maximum Blazing Brand stacks from the sigil.
+	#Range: 1 ~ 100
+	brand_max_stacks = 5
+	#Cooldown applied after every ended charge, in ticks (200 = 10 s).
+	#Range: 1 ~ 1000000
+	cooldown_ticks = 200
+	#Interval of the vanilla repeated right-click requests used as hold heartbeats (normally 5).
+	#Range: 1 ~ 1000
+	hold_request_interval_ticks = 5
+	#Ticks without a heartbeat after which the charge is released (normally 5).
+	#Range: 1 ~ 1000
+	hold_timeout_ticks = 5
+	#Ticks after the last heartbeat during which pulse/sigil effects are still trusted (normally 2).
+	#Range: 0 ~ 1000
+	confirm_slack_ticks = 2
+	#Temporary knockback resistance added while charging.
+	#Range: 0.0 ~ 1.0
+	charge_knockback_resistance = 0.5
+	#Temporary MOVEMENT_SPEED multiplier while charging (-1.0 = -100%, fully rooted horizontally).
+	#Range: -1.0 ~ 1.0
+	charge_speed_multiplier = -1.0
+	#Incoming damage multiplier while charging (0.5 = half damage).
+	#Range: 0.0 ~ 100.0
+	charge_damage_multiplier = 0.5
+	#Empowered critical window base duration in ticks (window = base + per_power * power).
+	#Range: 0 ~ 1000000
+	empowerment_base_ticks = 40
+	#Additional empowered window ticks at full charge.
+	#Range: 0 ~ 1000000
+	empowerment_ticks_per_power = 160
+	#Empowered fireball launch speed at minimum charge.
+	#Range: 0.0 ~ 100.0
+	fireball_min_speed = 0.9
+	#Empowered fireball launch speed at full charge.
+	#Range: 0.0 ~ 100.0
+	fireball_max_speed = 1.5
+	#Blocks above the player's bounding box where the fireball spawns.
+	#Range: 0.0 ~ 64.0
+	fireball_above_head = 2.0
+	#Ticks the fireball hovers before launching (10 = 0.5 s).
+	#Range: 2 ~ 1000
+	fireball_launch_delay_ticks = 10
+	#Blocks per tick the waiting fireball rises for delay-1 ticks.
+	#Range: 0.0 ~ 10.0
+	fireball_hold_rise_per_tick = 0.025
+
+#灾变: Netherite + Unbreakable style effects of the Cataclysm trait.
+[cataclysm]
+	#Multiplier added to base durability (0.20 = +20%).
+	#Range: 0.0 ~ 100.0
+	durability_multiplier = 0.2
+	#Armor toughness added.
+	#Range: 0.0 ~ 1000.0
+	armor_toughness_add = 1.0
+	#Knockback resistance added.
+	#Range: 0.0 ~ 1.0
+	knockback_resistance_add = 0.05
+	#Multiplier added to base attack damage (0.20 = +20%).
+	#Range: 0.0 ~ 100.0
+	attack_damage_multiplier = 0.2
+	#Multiplier added to base mining speed (0.25 = +25%).
+	#Range: 0.0 ~ 100.0
+	mining_speed_multiplier = 0.25
+	#Multiplier added to base projectile velocity (0.10 = +10%).
+	#Range: 0.0 ~ 100.0
+	velocity_multiplier = 0.1
+	#Fraction of tool damage removed (1.0 = unbreakable-style, 0 = no reduction).
+	#Range: 0.0 ~ 1.0
+	damage_reduction = 1.0
+

@@ -10,6 +10,9 @@
 # Third-party dependency jars supplied locally (not redistributed)
 /local-mods/
 
-# Local development and verification helpers (not part of the mod)
-/tools/
+# Scratch verification output (maintained helpers live in tools/)
 /verification/
+
+# Python-generated caches
+__pycache__/
+*.py[cod]

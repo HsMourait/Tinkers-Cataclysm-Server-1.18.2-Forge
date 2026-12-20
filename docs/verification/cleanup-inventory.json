@@ -1,0 +1,79 @@
+{
+  "scratchFiles": 26851,
+  "scratchBytes": 63663211.0,
+  "preservedFiles": [
+    "docs/history/selfcheck-and-tuning-0.2.13.md",
+    "docs/history/test-checklist-0.2.13.md",
+    "docs/history/test-checklist-0.2.13-full.md",
+    "docs/history/user-supplied-zh_cn.json",
+    "docs/verification/server-selftest-0.2.14.log",
+    "docs/verification/tinkers_cataclysm-common-0.2.14.toml"
+  ],
+  "scratchDirectories": [
+    {
+      "name": "_decomp",
+      "files": 7,
+      "bytes": 155242.0
+    },
+    {
+      "name": "_mcsrc",
+      "files": 13,
+      "bytes": 723999.0
+    },
+    {
+      "name": "_moddevsrc",
+      "files": 67,
+      "bytes": 322476.0
+    },
+    {
+      "name": "_ref_toc",
+      "files": 333,
+      "bytes": 2068124.0
+    },
+    {
+      "name": "decompiled-cataclysm",
+      "files": 608,
+      "bytes": 16071685.0
+    },
+    {
+      "name": "decompiled-tconstruct",
+      "files": 19606,
+      "bytes": 12781152.0
+    },
+    {
+      "name": "forge-src",
+      "files": 1,
+      "bytes": 129677.0
+    },
+    {
+      "name": "forge-src-all",
+      "files": 6023,
+      "bytes": 26982004.0
+    },
+    {
+      "name": "mc-sources",
+      "files": 16,
+      "bytes": 809974.0
+    },
+    {
+      "name": "tinkers-bytecode",
+      "files": 7,
+      "bytes": 424700.0
+    }
+  ],
+  "oldArtifacts": [
+    "build\\libs\\tinkers_cataclysm-0.2.10.jar",
+    "build\\libs\\tinkers_cataclysm-0.2.11.jar",
+    "build\\libs\\tinkers_cataclysm-0.2.12.jar",
+    "build\\libs\\tinkers_cataclysm-0.2.13.jar",
+    "build\\libs\\tinkers_cataclysm-server-resources-0.2.10.zip",
+    "build\\libs\\tinkers_cataclysm-server-resources-0.2.11.zip",
+    "build\\libs\\tinkers_cataclysm-server-resources-0.2.12.zip",
+    "build\\libs\\tinkers_cataclysm-server-resources-0.2.13.zip",
+    "build\\devlibs\\tinkers_cataclysm-0.2.10.jar",
+    "build\\devlibs\\tinkers_cataclysm-0.2.11.jar",
+    "build\\devlibs\\tinkers_cataclysm-0.2.12.jar",
+    "build\\devlibs\\tinkers_cataclysm-0.2.13.jar"
+  ],
+  "oldArtifactBytes": 1317564.0
+}

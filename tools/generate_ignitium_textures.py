@@ -1,0 +1,355 @@
+#!/usr/bin/env python3
+"""Generate the static Ignitium material sprites for the optional resource pack.
+
+This mirrors the Tinkers' Construct 3.7.2 grey_to_sprite part-texture generator:
+it reads the same grayscale templates from the installed Tinkers jar, applies the
+palette from our material render-info JSON, and writes material-suffixed 16/32px
+PNG sprites. At runtime Tinkers simply uses those static PNGs; no client mod code
+or custom GLSL is involved. Pillow is required by this developer tool only.
+"""
+from __future__ import annotations
+
+import io
+import json
+import zipfile
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+ROOT = Path(__file__).resolve().parent.parent
+TINKERS_JAR = ROOT / 'local-mods' / 'local' / 'mods' / 'tconstruct' / '1.18.2-3.7.2.167' / 'tconstruct-1.18.2-3.7.2.167.jar'
+CATACLYSM_JAR = ROOT / 'local-mods' / 'local' / 'mods' / 'cataclysm' / '1.18.2-0.51' / 'cataclysm-1.18.2-0.51.jar'
+PACK = ROOT / 'resourcepack'
+MOD = 'tinkers_cataclysm'
+SUFFIX = 'tinkers_cataclysm_ignitium'  # material namespace + '_' + material path
+TILE_DIR = PACK / 'assets' / MOD / 'textures' / 'item' / 'materials' / 'generator'
+RENDER_INFO = PACK / 'assets' / MOD / 'tinkering' / 'materials' / 'ignitium.json'
+PREVIEW = ROOT / 'docs' / 'ignitium-material-preview.png'
+
+# Palette ramps derived from the colour families of Cataclysm's Ignitium ingot art:
+# near-black maroon -> scorched red -> amber -> hot orange -> golden yellow.
+CRUST_RAMP = [
+    ('#260303', 0), ('#370505', 5), ('#4A0806', 10), ('#641006', 15),
+    ('#812007', 19), ('#A43105', 22), ('#C14A00', 24), ('#8A2006', 27),
+    ('#4A0906', 30), ('#260303', 32),
+]
+EMBER_RAMP = [
+    ('#6A1806', 0), ('#8A2404', 4), ('#AA3302', 8), ('#C94B00', 12),
+    ('#E86A00', 16), ('#FB9000', 20), ('#FFB52A', 24), ('#F58B00', 27),
+    ('#A93905', 30), ('#6A1806', 32),
+]
+BLAZE_RAMP = [
+    ('#E07200', 0), ('#FB9800', 3), ('#FFB933', 7), ('#FFD45A', 11),
+    ('#FFF07A', 15), ('#FFFFA6', 19), ('#FFFFC2', 22), ('#FFE569', 25),
+    ('#FFC142', 28), ('#E07200', 32),
+]
+
+
+def rgb(value: str):
+    value = value.lstrip('#')
+    return tuple(int(value[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def rgba_from_argb(value: str):
+    value = value.lstrip('#')
+    if len(value) == 6:
+        value = 'FF' + value
+    return (int(value[2:4], 16), int(value[4:6], 16), int(value[6:8], 16), int(value[0:2], 16))
+
+
+def mix(a, b, amount: float):
+    return tuple(int(round(x + (y - x) * amount)) for x, y in zip(a, b))
+
+
+def gradient(ramp, value: int):
+    for (left_s, lg), (right_s, rg) in zip(ramp, ramp[1:]):
+        if lg <= value <= rg:
+            return mix(rgb(left_s), rgb(right_s), (value - lg) / max(1, rg - lg))
+    return rgb(ramp[-1][0])
+
+
+def make_crust():
+    """Dark maroon hardening: the shaded/cooled side of the material."""
+    image = Image.new('RGBA', (32, 32))
+    px = image.load()
+    for y in range(32):
+        for x in range(32):
+            u = (x - y) & 31
+            c = gradient(CRUST_RAMP, u)
+            h = (x * 17 + y * 31 + x * y * 3) % 53
+            if h == 0 and 14 <= u <= 28:
+                c = mix(c, (224, 92, 0), 0.58)   # glowing crack
+            elif h in (1, 2):
+                c = mix(c, (34, 4, 3), 0.40)     # cooled fleck
+            elif (x + 2 * y) % 13 == 0:
+                c = mix(c, (91, 14, 6), 0.30)
+            px[x, y] = (*c, 255)
+    return image
+
+
+def make_ember():
+    """Copper-orange main surface: the heated middle of the palette."""
+    image = Image.new('RGBA', (32, 32))
+    px = image.load()
+    for y in range(32):
+        for x in range(32):
+            u = (x - y) & 31
+            c = gradient(EMBER_RAMP, u)
+            h = (x * 13 + y * 29 + x * y * 5) % 47
+            if h == 0 and 8 <= u <= 25:
+                c = mix(c, (255, 208, 86), 0.55)  # hot spark
+            elif h in (1, 2):
+                c = mix(c, (103, 24, 5), 0.35)
+            elif u in (7, 8, 23):
+                c = mix(c, (255, 190, 56), 0.22) # molten seam
+            px[x, y] = (*c, 255)
+    return image
+
+
+def make_blaze():
+    """Golden-white highlights for the brightest Tinkers shading bands."""
+    image = Image.new('RGBA', (32, 32))
+    px = image.load()
+    for y in range(32):
+        for x in range(32):
+            u = (x - y) & 31
+            c = gradient(BLAZE_RAMP, u)
+            h = (x * 11 + y * 19 + x * y * 7) % 37
+            if h == 0 and 12 <= u <= 23:
+                c = mix(c, (255, 255, 215), 0.70)
+            elif h in (1, 2):
+                c = mix(c, (255, 174, 42), 0.42) # warm gold fleck
+            elif u in (15, 16, 17):
+                c = mix(c, (255, 255, 205), 0.42) # white-gold flare
+            px[x, y] = (*c, 255)
+    return image
+
+
+def apply_transform(template: Image.Image, palette):
+    """Exact Python port of Tinkers 3.7.2 GreyToSpriteTransformer.
+
+    validate_parity() below checks it pixel-for-pixel against all 120 sprites
+    generated by the unmodified Tinkers jar for its own Queen's Slime material.
+    """
+    entries = []
+    for entry in palette:
+        tile = entry.get('_image')
+        tint = rgba_from_argb(entry['color']) if 'color' in entry else None
+        entries.append((entry['grey'], tile, tint))
+
+    def scale(original, new, grey):
+        r, g, b, a = original
+        nr, ng, nb, na = new
+        if a < 255:
+            na = na * a // 255
+        if r < grey: nr = (nr * r // grey) & 255
+        if g < grey: ng = (ng * g // grey) & 255
+        if b < grey: nb = (nb * b // grey) & 255
+        return nr, ng, nb, na
+
+    def entry_color(entry, x, y):
+        _, tile, tint = entry
+        if tile is not None:
+            c = tile.getpixel((x % tile.width, y % tile.height))
+            if tint is not None:
+                c = scale(c, tint, 255)
+            return c
+        return tint
+
+    def interpolate(c1, c2, g1, g2, grey):
+        d = grey - g1
+        div = g2 - g1
+        return tuple(a + ((b - a) * d // div) for a, b in zip(c1, c2))
+
+    def color_at(x, y, grey):
+        if grey <= entries[0][0]:
+            return entry_color(entries[0], x, y)
+        first = entries[0]
+        for second in entries[1:]:
+            if grey < second[0]:
+                return interpolate(entry_color(first, x, y), entry_color(second, x, y), first[0], second[0], grey)
+            if grey == second[0]:
+                return entry_color(second, x, y)
+            first = second
+        return entry_color(entries[-1], x, y)
+
+    out = template.convert('RGBA').copy()
+    px = out.load()
+    for y in range(out.height):
+        for x in range(out.width):
+            r, g, b, a = px[x, y]
+            if a == 0:
+                px[x, y] = (0, 0, 0, 0)
+                continue
+            grey = max(r, g, b)
+            px[x, y] = scale((r, g, b, a), color_at(x, y, grey), grey)
+    return out
+
+
+def load_tile_config():
+    config = json.loads(RENDER_INFO.read_text(encoding='utf-8'))
+    generator = config['generator']
+    transformer = generator['transformer']
+    if transformer['type'] != 'tconstruct:grey_to_sprite':
+        raise RuntimeError('expected a grey_to_sprite generator')
+    palette = []
+    for entry in transformer['palette']:
+        item = dict(entry)
+        if 'path' in item:
+            ns, path = item['path'].split(':', 1)
+            tile = PACK / 'assets' / ns / 'textures' / (path + '.png')
+            item['_image'] = Image.open(tile).convert('RGBA')
+        palette.append(item)
+    return config, palette
+
+
+def choose_template(names, base: str, fallbacks):
+    for fallback in fallbacks:
+        candidate = f'{base}_{fallback}.png'
+        if candidate in names:
+            return candidate
+    candidate = f'{base}.png'
+    if candidate in names:
+        return candidate
+    raise RuntimeError(f'No template for {base}')
+
+
+def validate_parity(jar: zipfile.ZipFile, names):
+    """Prove our transform matches Tinkers' own generator on its Queen's Slime material."""
+    cfg = json.loads(jar.read('assets/tconstruct/tinkering/materials/queens_slime.json'))
+    transformer = cfg['generator']['transformer']
+    queen_palette = []
+    for entry in transformer['palette']:
+        item = dict(entry)
+        if 'path' in item:
+            ns, path = item['path'].split(':', 1)
+            item['_image'] = Image.open(io.BytesIO(jar.read(f'assets/{ns}/textures/{path}.png'))).convert('RGBA')
+        queen_palette.append(item)
+    targets = sorted(n for n in names if n.endswith('_tconstruct_queens_slime.png'))
+    if not targets:
+        raise RuntimeError('No built-in generated Queen\'s Slime sprites found for parity check')
+    for target in targets:
+        base = target[:-len('_tconstruct_queens_slime.png')]
+        source = choose_template(names, base, cfg['fallbacks'])
+        template = Image.open(io.BytesIO(jar.read(source))).convert('RGBA')
+        expected = apply_transform(template, queen_palette)
+        actual = Image.open(io.BytesIO(jar.read(target))).convert('RGBA')
+        if expected.size != actual.size or expected.tobytes() != actual.tobytes():
+            raise RuntimeError(f'Generator parity failed for {target}')
+    print(f'Renderer parity verified: {len(targets)}/{len(targets)} built-in Queen\'s Slime sprites match exactly')
+
+
+def generate():
+    if not TINKERS_JAR.is_file():
+        raise SystemExit(f'Tinkers jar not found: {TINKERS_JAR}')
+    TILE_DIR.mkdir(parents=True, exist_ok=True)
+    for name, maker in (('ignitium_crust', make_crust), ('ignitium_ember', make_ember), ('ignitium_blaze', make_blaze)):
+        maker().save(TILE_DIR / f'{name}.png')
+    config, palette = load_tile_config()
+    fallbacks = config.get('fallbacks', [])
+    with zipfile.ZipFile(TINKERS_JAR) as jar:
+        names = set(jar.namelist())
+        validate_parity(jar, names)
+        generator_config = json.loads(jar.read('assets/tconstruct/tinkering/generator_part_textures.json'))
+        supported = set(config['generator']['supportedStats'])
+        written = 0
+        for part in generator_config['parts']:
+            if part['statType'] not in supported:
+                continue
+            ns, part_path = part['path'].split(':', 1)
+            base = f'assets/{ns}/textures/{part_path}'
+            source = choose_template(names, base, fallbacks)
+            template = Image.open(io.BytesIO(jar.read(source))).convert('RGBA')
+            result = apply_transform(template, palette)
+            output = PACK / 'assets' / ns / 'textures' / (part_path + '_' + SUFFIX + '.png')
+            output.parent.mkdir(parents=True, exist_ok=True)
+            result.save(output)
+            written += 1
+    print(f'Generated 3 generator tiles and {written} static Ignitium part/tool sprites')
+    generate_preview()
+
+
+def generate_preview():
+    """Build a review contact sheet. It is kept in docs/, never in the zip."""
+    def load(rel):
+        return Image.open(PACK / 'assets/tconstruct/textures' / rel).convert('RGBA')
+
+    def composite(paths):
+        out = Image.new('RGBA', (16, 16), (0, 0, 0, 0))
+        for rel in paths:
+            out.alpha_composite(load(rel))
+        return out
+
+    def scaled(image, factor):
+        return image.resize((image.width * factor, image.height * factor), Image.Resampling.NEAREST)
+
+    bg = (24, 18, 18, 255)
+    scale = 8
+    cell = 16 * scale + 22
+    canvas = Image.new('RGBA', (cell * 5 + 20, 560), bg)
+    draw = ImageDraw.Draw(canvas)
+    try:
+        title_font = ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf', 20)
+        label_font = ImageFont.truetype('C:/Windows/Fonts/segoeui.ttf', 12)
+    except OSError:
+        title_font = ImageFont.load_default()
+        label_font = ImageFont.load_default()
+    label_fill = (214, 184, 148, 255)
+    draw.text((14, 10), 'Ignitium / generated Tinkers part sprites', font=title_font, fill=(255, 224, 160, 255))
+
+    pickaxe = composite([
+        'item/tool/pickaxe/handle_' + SUFFIX + '.png',
+        'item/tool/pickaxe/binding_' + SUFFIX + '.png',
+        'item/tool/pickaxe/head_' + SUFFIX + '.png',
+    ])
+    sword = composite([
+        'item/tool/sword/handle_' + SUFFIX + '.png',
+        'item/tool/sword/guard_' + SUFFIX + '.png',
+        'item/tool/sword/blade_' + SUFFIX + '.png',
+    ])
+    row1 = [
+        ('Pickaxe (assembled)', pickaxe),
+        ('Sword (assembled)', sword),
+        ('Repair kit', load('item/tool/parts/repair_kit_' + SUFFIX + '.png')),
+        ('Bow limb / grip', composite([
+            'item/tool/longbow/grip_' + SUFFIX + '.png',
+            'item/tool/longbow/limb_top_' + SUFFIX + '.png',
+        ])),
+    ]
+    if CATACLYSM_JAR.is_file():
+        with zipfile.ZipFile(CATACLYSM_JAR) as cat:
+            ingot = Image.open(io.BytesIO(cat.read('assets/cataclysm/textures/items/ignitium_ingot.png'))).convert('RGBA')
+        row1.append(('Reference: Ignitium ingot', ingot))
+    x = 18
+    for label, image in row1:
+        draw.text((x, 48), label, font=label_font, fill=label_fill)
+        canvas.alpha_composite(scaled(image, scale), (x, 70))
+        x += cell
+
+    draw.text((18, 224), 'Individual generated sprites', font=label_font, fill=label_fill)
+    row2 = [
+        ('sword blade', 'item/tool/sword/blade_' + SUFFIX + '.png'),
+        ('hammer head', 'item/tool/sledge_hammer/head_' + SUFFIX + '.png'),
+        ('large plate', 'item/tool/parts/large_plate_' + SUFFIX + '.png'),
+        ('tool binding', 'item/tool/parts/tool_binding_' + SUFFIX + '.png'),
+        ('tough handle', 'item/tool/parts/tough_handle_' + SUFFIX + '.png'),
+    ]
+    x = 18
+    for label, rel in row2:
+        draw.text((x, 246), label, font=label_font, fill=label_fill)
+        canvas.alpha_composite(scaled(load(rel), scale), (x, 270))
+        x += cell
+
+    draw.text((18, 424), 'Generator tiles (32x32, shown 3x): crust / ember / blaze', font=label_font, fill=label_fill)
+    x = 18
+    for name in ('ignitium_crust', 'ignitium_ember', 'ignitium_blaze'):
+        tile = Image.open(TILE_DIR / f'{name}.png').convert('RGBA')
+        canvas.alpha_composite(scaled(tile, 3), (x, 448))
+        x += 108
+    PREVIEW.parent.mkdir(parents=True, exist_ok=True)
+    canvas.save(PREVIEW)
+    print('Preview written to', PREVIEW)
+
+
+if __name__ == '__main__':
+    generate()
