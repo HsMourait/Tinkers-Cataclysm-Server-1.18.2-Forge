@@ -4,6 +4,12 @@ Minecraft 1.18.2 / Forge 40.3.0 的匠魂 3 × 灾变兼容模组，当前版本
 
 本工程提供腾炎材料、13 个材料特性与强化，以及可选的客户端显示资源包。模组 jar 安装在服务端，客户端安装原有依赖并按需启用资源包。
 
+## 版本边界
+
+- 本仓库只维护 **服务端版**，远程仓库为 [HsMourait/Tinkers-Cataclysm-Server-1.18.2-Forge](https://github.com/HsMourait/Tinkers-Cataclysm-Server-1.18.2-Forge)。
+- 双端版 0.3.0 位于相邻的 `Tinkers' Cataclysm-1.18.2-Forge` 工程，当前仍独立开发，未合并到本仓库。
+- 两个版本使用相同的 modId `tinkers_cataclysm`，不能同时放进同一侧的 `mods/`。
+
 ## 从这里开始
 
 - 查看安装方式、配方与全部效果，阅读 [详细说明](docs/DETAILS.md)。
@@ -56,6 +62,6 @@ python tools/validate_artifact.py
 
 ## 当前验证边界
 
-本轮重新执行了离线构建、源码数据校验和产物内容校验。保存的 [17/17 服务端自检日志](docs/verification/server-selftest-0.2.14.log) 来自 2026-12-18，未在本轮重新启动游戏执行。熔岩行者的客户端预测、移动手感和图形表现仍需实机确认。
+当前仓库已完成离线构建、源码数据校验和产物内容校验。保存的 [17/17 服务端自检日志](docs/verification/server-selftest-0.2.14.log) 来自 2026-12-18，记录的是最终 0.2.14 源码。熔岩行者的客户端预测、移动手感和图形表现仍需实机确认。
 
 ![腾炎材质预览](docs/ignitium-material-preview.png)

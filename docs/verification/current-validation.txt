@@ -4,4 +4,4 @@ VALIDATION PASSED: 11 recipes (10 modifiers + 1 material), tier-1 craftable mate
 
 ARTIFACT VALIDATION PASSED: 33 classes, manifest MixinConfigs, 11 recipes, 13 display stubs + hidden wing flag, no client classes/assets/fluid entries; resource pack has 130 files including 120 generated part sprites and 3 generator tiles
 jar  134817 bytes  SHA-256 2bb7435d010c61fdfeb0706d5e35e59d839b92903470940b98fb859633021ff4
-pack 82772 bytes  SHA-256 4e39c08f137ab1a0312307c687b110d7293b5d43c6f47c26ebded9b4244873aa  SHA-1 d9af02b8685eef15d246bf51e9f9c7aa88478508
+pack 82774 bytes  SHA-256 adacbfe181cf8ac032c1b6983365e2d35c77b21a9732ab064e534f82de431269  SHA-1 d3af8848cbbaa93fd323fd5e616259dcb27fa869
